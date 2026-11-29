@@ -130,20 +130,14 @@ DELETE /api/avatar/task/{task_id}
 
 # 形象管理接口
 
-形象元数据保存在 SQLite 数据库 `data/admin.db` 的 `avatars` 表；形象的文件数据（`full_imgs/` 等）仍由上方生成接口产出。
+形象元数据保存在 SQLite 数据库 `data/admin.db` 的 `avatars` 表；形象的文件数据（`full_imgs/` 等）由生成任务产出。`POST /api/avatar` 会在一个请求里同时写入元数据并触发生成任务（等价于内部调用 `POST /api/avatar/task`）；生成状态由任务线程自动回写，前端只需轮询 `GET /api/avatar/task/{task_id}` 显示进度。
 
-典型流程：
-
-1. `POST /api/avatar/task` 触发生成任务；
-2. `POST /api/admin/avatars` 写入元数据（`status: "pending"`）；
-3. 前端轮询 `GET /api/avatar/task/{task_id}` 显示进度，结束后用 `PUT /api/admin/avatars/{avatar_id}` 把状态更新为 `completed` / `failed`。
-
-> `GET /api/admin/avatars` 会扫描 `data/avatars/` 目录：已存在但没有元数据记录的形象会自动补登记（`status: "completed"`；若对应生成任务仍在进行则按任务状态登记）。
+> `GET /api/avatar` 可扫描 `data/avatars/` 目录：已存在但没有元数据记录的形象会自动补登记（`status: "completed"`；若对应生成任务仍在进行则按任务状态登记）。该逻辑由 `_sync_avatars_from_disk()` 提供，当前默认未启用。
 
 ## 5. 列出形象
 
 ```
-GET /api/admin/avatars
+GET /api/avatar
 ```
 
 **响应**:
@@ -160,7 +154,7 @@ GET /api/admin/avatars
         "description": "",
         "model_type": "wav2lip",
         "status": "completed",
-        "thumbnail": "",
+        "thumbnail": "http://192.168.1.10:8010/api/avatar/my_avatar_001/thumbnail",
         "created_at": "2026-10-06T12:00:00",
         "updated_at": "2026-10-06T12:05:00"
       }
@@ -169,31 +163,40 @@ GET /api/admin/avatars
 }
 ```
 
-按 `created_at` 降序。`status` 取值：`pending` / `running` / `completed` / `failed` / `''`。
+按 `created_at` 降序。`status` 取值：`pending` / `running` / `completed` / `failed` / `''`，由生成任务线程自动回写。
+
+`thumbnail` 为该形象的缩略图接口完整地址（可直接用于 `<img src>`），按当前请求的 scheme/host 拼接；`data/avatars/<avatar_id>/` 下既没有 `thumbnail.jpg` 也没有首帧时为空白字符串。前端不再需要自己拼缩略图地址。
 
 ---
 
-## 6. 新增形象
+## 6. 新增形象（同时触发生成任务）
 
 ```
-POST /api/admin/avatars
+POST /api/avatar
 ```
 
-**Content-Type**: `application/json`
+**Content-Type**: `multipart/form-data`（上传视频）或 `application/json`（仅元数据）
 
 | 参数 | 必填 | 类型 | 说明 |
 |------|------|------|------|
 | `avatar_id` | 是 | string | Avatar 唯一标识符（主键） |
 | `name` | 否 | string | 显示名称 |
 | `description` | 否 | string | 描述 |
-| `model_type` | 否 | string | 模型类型：`wav2lip` / `musetalk` |
-| `status` | 否 | string | 生成状态，新建时通常传 `pending` |
+| `model` / `model_type` | 带视频时必填 | string | 模型类型：`wav2lip` / `musetalk` |
+| `video_file` | 带视频时必填 | file | 形象视频（multipart 上传） |
+| `video_path` | 否 | string | 视频本地路径（JSON 模式替代 `video_file`） |
+| 其余任务参数 | 否 | - | 同「创建 Avatar 生成任务」（`img_size`、`pads`、`nosmooth`、`bbox_shift` 等） |
+
+带视频时：先以 `pending` 状态写入元数据，再启动生成任务；不带视频时只写入/更新元数据。
 
 **响应**:
 
 ```json
-// 成功
-{ "code": 0, "msg": "ok", "data": { "avatar_id": "my_avatar_001" } }
+// 带视频：返回任务 id
+{ "code": 0, "msg": "ok", "data": { "avatar_id": "my_avatar_001", "task_id": "b5f..." } }
+
+// 仅元数据：task_id 为 null
+{ "code": 0, "msg": "ok", "data": { "avatar_id": "my_avatar_001", "task_id": null } }
 
 // 失败 - avatar_id 为空
 { "code": -1, "msg": "avatar_id is required" }
@@ -206,14 +209,14 @@ POST /api/admin/avatars
 ## 7. 更新形象
 
 ```
-PUT /api/admin/avatars/{avatar_id}
+PUT /api/avatar/{avatar_id}
 ```
 
 **路径参数**: `avatar_id`
 
 **Content-Type**: `application/json`
 
-请求体字段同「新增形象」（全部可选，未传的字段保留原值）。生成任务结束后，前端用它把 `status` 更新为 `completed` / `failed`。
+仅支持修改 `name` 与 `description`（全部可选，未传的字段保留原值）。`model_type` 与 `status` 不接受修改；生成状态由任务线程根据任务结果自动回写。
 
 **响应**:
 
@@ -226,23 +229,25 @@ PUT /api/admin/avatars/{avatar_id}
 ## 8. 获取形象缩略图
 
 ```
-GET /api/admin/avatars/{avatar_id}/thumbnail
+GET /api/avatar/{avatar_id}/thumbnail
 ```
 
 **路径参数**: `avatar_id`
 
 **响应**:
 
-- 成功：返回图片二进制（优先 `data/avatars/<avatar_id>/thumbnail.jpg`，不存在时回退 `full_imgs/00000000.png`）
+- 成功：返回图片二进制（优先 `data/avatars/<avatar_id>/thumbnail.jpg`，不存在时回退 `full_imgs/00000000.png`，`Cache-Control: no-store`）
 - 失败：`{ "code": -1, "msg": "Thumbnail not found" }`（HTTP 404）
 - 失败：`{ "code": -1, "msg": "Invalid avatar_id" }`（路径穿越防护）
+
+此接口地址即 `GET /api/avatar` 返回的 `thumbnail` 字段，前端直接使用该地址即可。
 
 ---
 
 ## 9. 删除形象
 
 ```
-DELETE /api/admin/avatars/{avatar_id}
+DELETE /api/avatar/{avatar_id}
 ```
 
 **路径参数**: `avatar_id`

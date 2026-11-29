@@ -108,6 +108,20 @@ def upsert_avatar(avatar_id, name=None, description=None, model_type=None,
         conn.close()
 
 
+def update_avatar_status(avatar_id, status, db_path=None):
+    """仅更新已存在形象的生成状态，返回是否命中记录。"""
+    conn = _connect(db_path)
+    try:
+        cur = conn.execute(
+            "UPDATE avatars SET status=?, updated_at=? WHERE avatar_id=?",
+            (status or '', _now(), avatar_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
 def delete_avatar(avatar_id, db_path=None):
     """删除形象元数据，返回是否有记录被删除。"""
     conn = _connect(db_path)

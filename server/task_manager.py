@@ -73,6 +73,14 @@ class TaskManager:
         with self.lock:
             return sorted([task.to_dict() for task in self.tasks.values()], key=lambda x: x['start_time'], reverse=True)
 
+    def _sync_avatar_status(self, avatar_id, status):
+        """把任务状态回写到形象元数据；形象记录不存在时忽略。"""
+        try:
+            from server import admin_db
+            admin_db.update_avatar_status(avatar_id, status)
+        except Exception as e:
+            logger.warning(f"Failed to sync avatar status {avatar_id}={status}: {e}")
+
     def _create_thumbnail(self, avatar_id, save_path):
         """从生成结果的首帧生成 thumbnail.jpg，供形象管理页展示。"""
         avatar_path = os.path.join(save_path, avatar_id)
@@ -111,6 +119,7 @@ class TaskManager:
 
         task.status = "running"
         self._notify(task)
+        self._sync_avatar_status(task.avatar_id, "running")
         logger.info(f"Starting task {task_id} for model {task.model_type}, avatar {task.avatar_id}")
 
         try:
@@ -153,11 +162,13 @@ class TaskManager:
             task.status = "completed"
             task.progress = 100
             self._notify(task)
+            self._sync_avatar_status(task.avatar_id, "completed")
             logger.info(f"Task {task_id} completed successfully")
         except Exception as e:
             task.status = "failed"
             task.error_msg = str(e)
             self._notify(task)
+            self._sync_avatar_status(task.avatar_id, "failed")
             logger.error(f"Task {task_id} failed: {e}")
         finally:
             task.end_time = time.time()

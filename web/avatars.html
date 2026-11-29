@@ -295,13 +295,6 @@
                             <input type="text" class="form-control" name="name">
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">算法模型</label>
-                            <select class="form-select" name="model_type">
-                                <option value="wav2lip">Wav2Lip</option>
-                                <option value="musetalk">MuseTalk</option>
-                            </select>
-                        </div>
-                        <div class="mb-3">
                             <label class="form-label">描述</label>
                             <textarea class="form-control" name="description" rows="2"></textarea>
                         </div>
@@ -356,7 +349,7 @@
                     </div>`).join('');
             }
             try {
-                const res = await fetch('/api/admin/avatars');
+                const res = await fetch('/api/avatar');
                 const result = await res.json();
                 if (result.code !== 0) return console.error(result.msg);
                 renderAvatars(result.data.avatars);
@@ -407,10 +400,11 @@
                 <div class="col-md-4 col-lg-3">
                     <div class="glass-card avatar-card">
                         <div class="thumb-wrap">
-                            <img class="avatar-thumb" alt="${id}"
-                                 src="/api/admin/avatars/${enc}/thumbnail"
-                                 onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
-                            <div class="thumb-placeholder" style="display:none;"><i class="bi bi-person-bounding-box"></i></div>
+                            ${a.thumbnail
+                                ? `<img class="avatar-thumb" alt="${id}" src="${a.thumbnail}"
+                                        onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+                                   <div class="thumb-placeholder" style="display:none;"><i class="bi bi-person-bounding-box"></i></div>`
+                                : `<div class="thumb-placeholder"><i class="bi bi-person-bounding-box"></i></div>`}
                         </div>
                         <div class="avatar-body">
                             <div class="d-flex justify-content-between align-items-start">
@@ -520,40 +514,21 @@
 
             const fd = new FormData(form);
             const avatar_id = (fd.get('avatar_id') || '').trim();
-            const model_type = fd.get('model_type');
-            const name = (fd.get('name') || '').trim();
-            const description = (fd.get('description') || '').trim();
 
             try {
-                // 1) 触发生成任务
-                const taskFd = new FormData();
-                taskFd.append('model', model_type);
-                taskFd.append('avatar_id', avatar_id);
-                taskFd.append('img_size', fd.get('img_size'));
-                taskFd.append('video_file', fd.get('video_file'));
-
+                // 创建形象：一个请求完成「元数据落库 + 触发生成任务」
                 setCreateProgress('上传中', 0);
-                const result = await uploadFormData('/api/avatar/task', taskFd, pct => {
+                const result = await uploadFormData('/api/avatar', fd, pct => {
                     setCreateProgress('上传中', pct);
                 });
                 const taskId = result.data.task_id;
                 setCreateProgress('已提交，正在生成...', 100);
 
-                // 2) 写入形象元数据（pending）
-                const metaRes = await fetch('/api/admin/avatars', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ avatar_id, name, description, model_type, status: 'pending' }),
-                });
-                const metaResult = await metaRes.json();
-                if (metaResult.code !== 0) throw new Error('元数据保存失败: ' + metaResult.msg);
-
                 createModal.hide();
                 form.reset();
                 await loadAvatars();
-                pollTask(taskId, avatar_id);
+                if (taskId) pollTask(taskId, avatar_id);
 
-                // 立即在提示里告知 task id
                 console.log('avatar task created:', taskId);
             } catch (e) {
                 hideCreateProgress();
@@ -595,11 +570,7 @@
                     updateCardProgress(avatarId, data.progress, data.status);
 
                     if (data.status === 'completed' || data.status === 'failed') {
-                        await fetch(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, {
-                            method: 'PUT',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ status: data.status }),
-                        });
+                        // 最终状态由任务线程写入元数据，这里只需刷新列表
                         delete taskProgress[avatarId];
                         loadAvatars();
                         break;
@@ -639,7 +610,6 @@
             const form = document.getElementById('editForm');
             form.avatar_id.value = a.avatar_id;
             form.name.value = a.name || '';
-            form.model_type.value = a.model_type || 'wav2lip';
             form.description.value = a.description || '';
             document.getElementById('editError').classList.add('d-none');
             editModal.show();
@@ -651,12 +621,11 @@
             const btn = document.getElementById('editSubmit');
             btn.disabled = true;
             try {
-                const res = await fetch(`/api/admin/avatars/${encodeURIComponent(form.avatar_id.value)}`, {
+                const res = await fetch(`/api/avatar/${encodeURIComponent(form.avatar_id.value)}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         name: form.name.value.trim(),
-                        model_type: form.model_type.value,
                         description: form.description.value.trim(),
                     }),
                 });
@@ -678,7 +647,7 @@
             const avatarId = decodeURIComponent(encodedId);
             if (!confirm(`确定删除形象「${avatarId}」吗？该形象的数据目录也会被删除。`)) return;
             try {
-                const res = await fetch(`/api/admin/avatars/${encodedId}`, { method: 'DELETE' });
+                const res = await fetch(`/api/avatar/${encodedId}`, { method: 'DELETE' });
                 const result = await res.json();
                 if (result.code !== 0) return alert('删除失败: ' + result.msg);
                 loadAvatars();
