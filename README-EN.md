@@ -29,9 +29,8 @@ Domestic Mirror: [Gitee](https://gitee.com/lipku/LiveTalking) | [GitCode](https:
 <summary>Click to collapse</summary>
 <table>
 <tr>
-<td width="180"><a href="https://www.packyapi.ai/register?aff=4gqz"><img src="assets/partner/packycode.png" alt="PackyCode" width="150"></a></td>
-<td>Access leading AI models through PackyCode with one API endpoint and one API key. Enjoy fast, reliable access with automatic failover and dedicated high-speed routes for Codex and Claude Code.
-Get started with $1 in free credits, a discount on your first top-up, and savings of up to 80% on eligible routes. Sign up through the <a href="https://www.packyapi.ai/register?aff=4gqz">link</a></td>
+<td width="180"><a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link"><img src="assets/partner/Infistar-en.png" alt="Infistar" width="150"></a></td>
+<td>Infistar provides unified access to 200+ official native models including Claude, GPT, Gemini, Grok, DeepSeek and more. Up to 99% off official pricing, with 1,000+ auto-failover routes. 100% genuine and verifiable. Sign up <a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link">here</a> for ¥5 free</td>
 </tr>
 <tr>
 <td width="180"><a href="https://go.apimart.ai/tw-livetalking"><img src="assets/partner/apimart.png" alt="APIMart" width="150"></a></td>

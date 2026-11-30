@@ -33,8 +33,8 @@
 
 <table>
 <tr>
-<td width="180"><a href="https://www.packyapi.ai/register?aff=4gqz"><img src="assets/partner/packycode.png" alt="PackyCode" width="150"></a></td>
-<td>PackyCode 是一家稳定、高效的 API 中转服务商，一句话接入主流大模型。新用户首充立享折扣 + $1免费体验额度，多分组折扣低至 2 折起，提供专属Codex/Claude Code高速通道，点此<a href="https://www.packyapi.ai/register?aff=4gqz">链接</a>注册</td>
+<td width="180"><a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link"><img src="assets/partner/Infistar.png" alt="Infistar 无限星河AI" width="150"></a></td>
+<td>Infistar 无限星河AI 是面向开发者的多模型统一 API 平台，一个 Key 接入 Claude、GPT、Gemini、Grok、DeepSeek 等 200+ 官方纯血模型，低至官方 0.1 折（省 99%），上千线路自动切换。点此<a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link">链接</a>注册直接送 ¥5</td>
 </tr>
 <tr>
 <td width="180"><a href="https://go.apimart.ai/tw-livetalking"><img src="assets/partner/apimart.png" alt="APIMart" width="150"></a></td>
