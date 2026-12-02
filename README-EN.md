@@ -120,7 +120,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 |--------|-------------|
 | Browser | Open `http://serverip:8010/index.html`, click "Start Connection" to play the digital human video, then enter text and submit |
 | API | See [API Docs](docs/api.md) for HTTP-based integration |
-| Desktop App | Download: <https://pan.quark.cn/s/d7192d8ac19b> |
+| Desktop App | Download: <https://github.com/lipku/LiveChat/releases> |
 
 ### 2.4 Web Pages
 
