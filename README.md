@@ -33,6 +33,10 @@
 
 <table>
 <tr>
+<td width="180"><a href="https://www.deepsiderapi.com/?utm_source=LiveTalking"><img src="assets/partner/deepsider.png" alt="DeepSider" width="150"></a></td>
+<td>DeepSider API｜一站式接入GPT、Claude、Gemini、DeepSeek等主流大模型API，以及Seedance全系列、MiniMax-H3等视频模型，助力图片与视频创作。大厂官方渠道，非号池、非逆向；价格低至官方定价2.9折，用量实时可查，响应迅速。点此<a href="https://www.deepsiderapi.com/?utm_source=LiveTalking">链接</a>注册</td>
+</tr>
+<tr>
 <td width="180"><a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link"><img src="assets/partner/Infistar.png" alt="Infistar 无限星河AI" width="150"></a></td>
 <td>Infistar 无限星河AI 是面向开发者的多模型统一 API 平台，一个 Key 接入 Claude、GPT、Gemini、Grok、DeepSeek 等 200+ 官方纯血模型，低至官方 0.1 折（省 99%），上千线路自动切换。点此<a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link">链接</a>注册直接送 ¥5</td>
 </tr>

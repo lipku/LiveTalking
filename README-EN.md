@@ -29,6 +29,10 @@ Domestic Mirror: [Gitee](https://gitee.com/lipku/LiveTalking) | [GitCode](https:
 <summary>Click to collapse</summary>
 <table>
 <tr>
+<td width="180"><a href="https://www.deepsiderapi.com/?utm_source=LiveTalking"><img src="assets/partner/deepsider.png" alt="DeepSider" width="150"></a></td>
+<td>DeepSider API｜One-stop access to leading LLM APIs, including GPT, Claude, Gemini, and DeepSeek, plus the full Seedance lineup and video models like MiniMax-H3—powering image and video creation. Sourced through official provider channels, with no account pools or reverse engineering. Pay as little as 29% of official pricing, with real-time usage tracking and fast responses. Sign up <a href="https://www.deepsiderapi.com/?utm_source=LiveTalking">here</a> </td>
+</tr>
+<tr>
 <td width="180"><a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link"><img src="assets/partner/Infistar-en.png" alt="Infistar" width="150"></a></td>
 <td>Infistar provides unified access to 200+ official native models including Claude, GPT, Gemini, Grok, DeepSeek and more. Up to 99% off official pricing, with 1,000+ auto-failover routes. 100% genuine and verifiable. Sign up <a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link">here</a> for ¥5 free</td>
 </tr>
