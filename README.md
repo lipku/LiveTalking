@@ -33,16 +33,16 @@
 
 <table>
 <tr>
+<td width="180"><a href="https://modelgo.ai/?utm_source=livetalking&utm_medium=sponsorship&utm_content=readme&campaign_id=livetalking&ad_group_id=readme"><img src="assets/partner/modelgo.svg" alt="ModelGo" width="150"></a></td>
+<td>ModelGo 是面向开发者、团队和企业的一站式 AI 模型聚合平台，提供 Claude、GPT、Gemini、DeepSeek 等热门模型和图片、语音、视频最新多模态模型。兼容 OpenAI 和 Anthropic 协议，服务可用性 99.99%，并提供 7×24 小时技术支持。调用费用逐笔可查，提供可视化看板，支持预算与消费上限管理。注册即享 6 折 DeepSeek V4.1 Flash，首次充值最高可享 25 美元奖励。点此<a href="https://modelgo.ai/?utm_source=livetalking&utm_medium=sponsorship&utm_content=readme&campaign_id=livetalking&ad_group_id=readme">链接</a>注册</td>
+</tr>
+<tr>
 <td width="180"><a href="https://www.deepsiderapi.com/?utm_source=LiveTalking"><img src="assets/partner/deepsider.png" alt="DeepSider" width="150"></a></td>
 <td>DeepSider API｜一站式接入GPT、Claude、Gemini、DeepSeek等主流大模型API，以及Seedance全系列、MiniMax-H3等视频模型，助力图片与视频创作。大厂官方渠道，非号池、非逆向；价格低至官方定价2.9折，用量实时可查，响应迅速。点此<a href="https://www.deepsiderapi.com/?utm_source=LiveTalking">链接</a>注册</td>
 </tr>
 <tr>
 <td width="180"><a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link"><img src="assets/partner/Infistar.png" alt="Infistar 无限星河AI" width="150"></a></td>
 <td>Infistar 无限星河AI 是面向开发者的多模型统一 API 平台，一个 Key 接入 Claude、GPT、Gemini、Grok、DeepSeek 等 200+ 官方纯血模型，低至官方 0.1 折（省 99%），上千线路自动切换。点此<a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link">链接</a>注册直接送 ¥5</td>
-</tr>
-<tr>
-<td width="180"><a href="https://go.apimart.ai/tw-livetalking"><img src="assets/partner/apimart.png" alt="APIMart" width="150"></a></td>
-<td>APIMart 是专注 AI 图片/视频生成的低价 API 平台，GPT-Image-2 低至 $0.006/张，1 美元可出图 160+ 张。图片、视频一套异步 API 通吃，提交任务拿 ID、回调取结果，跑批万张不超时、换模型不改代码。按量付费、无月费，点此<a href="https://go.apimart.ai/tw-livetalking">链接</a>注册</td>
 </tr>
 </table>
 

@@ -29,16 +29,18 @@ Domestic Mirror: [Gitee](https://gitee.com/lipku/LiveTalking) | [GitCode](https:
 <summary>Click to collapse</summary>
 <table>
 <tr>
+<td width="180"><a href="https://modelgo.ai/?utm_source=livetalking&utm_medium=sponsorship&utm_content=readme&campaign_id=livetalking&ad_group_id=readme"><img src="assets/partner/modelgo.svg" alt="ModelGo" width="150"></a></td>
+<td>ModelGo is an all-in-one AI model platform for developers, teams, and enterprises. It provides access to popular models such as Claude, GPT, Gemini, and DeepSeek, as well as the latest multimodal models for images, audio, and video.
+Compatible with OpenAI and Anthropic protocols, ModelGo offers 99.99% service availability and 24/7 technical support. Every API call’s cost is transparent, with visual dashboards and tools to manage budgets and spending limits.
+Sign up to get 40% off DeepSeek V4.1 Flash, plus up to $25 in bonus credits on your first top-up. Sign up <a href="https://modelgo.ai/?utm_source=livetalking&utm_medium=sponsorship&utm_content=readme&campaign_id=livetalking&ad_group_id=readme">here</a> </td>
+</tr>
+<tr>
 <td width="180"><a href="https://www.deepsiderapi.com/?utm_source=LiveTalking"><img src="assets/partner/deepsider.png" alt="DeepSider" width="150"></a></td>
 <td>DeepSider API｜One-stop access to leading LLM APIs, including GPT, Claude, Gemini, and DeepSeek, plus the full Seedance lineup and video models like MiniMax-H3—powering image and video creation. Sourced through official provider channels, with no account pools or reverse engineering. Pay as little as 29% of official pricing, with real-time usage tracking and fast responses. Sign up <a href="https://www.deepsiderapi.com/?utm_source=LiveTalking">here</a> </td>
 </tr>
 <tr>
 <td width="180"><a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link"><img src="assets/partner/Infistar-en.png" alt="Infistar" width="150"></a></td>
 <td>Infistar provides unified access to 200+ official native models including Claude, GPT, Gemini, Grok, DeepSeek and more. Up to 99% off official pricing, with 1,000+ auto-failover routes. 100% genuine and verifiable. Sign up <a href="https://www.infistar.cc/register?aff=Y3CSZYCQ&ref_source=link">here</a> for ¥5 free</td>
-</tr>
-<tr>
-<td width="180"><a href="https://go.apimart.ai/tw-livetalking"><img src="assets/partner/apimart.png" alt="APIMart" width="150"></a></td>
-<td>APIMart is a low-cost API platform for AI image & video generation — GPT-Image-2 from $0.006/image, 160+ images per dollar. One async API covers both image and video: submit a task, get an ID, fetch results via polling or callback. Batch tens of thousands of images without timeouts, switch models without changing code. Pay-as-you-go with no monthly fee. Sign up <a href="https://go.apimart.ai/tw-livetalking">here</a> to get started.</td>
 </tr>
 </table>
 
