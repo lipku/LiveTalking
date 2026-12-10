@@ -22,7 +22,7 @@ from utils.logger import logger
 
 
 from server.session_manager import session_manager
-from server.session_manager import MaxSessionError
+from server.session_manager import MaxSessionError, SessionExistsError
 
 class RTCManager:
     """
@@ -41,12 +41,26 @@ class RTCManager:
 
     async def _create_pc_and_answer(self, avatar_session, sessionid, offer):
         """创建 PeerConnection、添加轨道、SDP 交换，返回已完成 answer 的 pc"""
-        # stun 为空时传空列表（禁用 STUN），否则传入指定 STUN
-        ice_servers = [RTCIceServer(urls=self.opt.stun)] if self.opt.stun else []
-        pc = RTCPeerConnection(
-            configuration=RTCConfiguration(iceServers=ice_servers)
-        )
-        self.pcs.add(pc)
+        pc = None
+        try:
+            # stun 为空时传空列表（禁用 STUN），否则传入指定 STUN
+            ice_servers = [RTCIceServer(urls=self.opt.stun)] if self.opt.stun else []
+            pc = RTCPeerConnection(
+                configuration=RTCConfiguration(iceServers=ice_servers)
+            )
+            self.pcs.add(pc)
+            return await self._configure_pc_and_answer(pc, avatar_session, sessionid, offer)
+        except BaseException:
+            # Both failed negotiation and cancellation must return the slot.
+            try:
+                if pc is not None:
+                    await pc.close()
+            finally:
+                self.pcs.discard(pc)
+                session_manager.remove_session(sessionid)
+            raise
+
+    async def _configure_pc_and_answer(self, pc, avatar_session, sessionid, offer):
 
         @pc.on("connectionstatechange")
         async def on_connectionstatechange():
@@ -158,6 +172,8 @@ class RTCManager:
 
         try:
             sessionid = await session_manager.create_session(params, sessionid=client_sid)
+        except SessionExistsError as e:
+            return web.Response(status=409, content_type="text/plain", text=str(e))
         except MaxSessionError as e:
             logger.warning("Rejecting whep: %s", e)
             return web.Response(
