@@ -147,7 +147,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 1. 使用在线镜像创建实例即可运行:
 [UCloud 镜像](https://www.compshare.cn/images/4458094e-a43d-45fe-9b57-de79253befe4?referral_code=3XW3852OBmnD089hMMrtuU&ytag=GPU_GitHub_livetalking)  
 
-2. Windows整合包  <https://pan.quark.cn/s/a040bf5cb065>  
+2. Windows整合包  <https://pan.quark.cn/s/09c11d046051>  
 3. 商用版体验地址 <https://www.livetalking.top>
 
 ### 2.6 使用说明  

@@ -141,7 +141,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 ### 2.5 Quick Experience
 
 1. Create an instance with a cloud image to run instantly: [UCloud Image](https://www.compshare.cn/images/4458094e-a43d-45fe-9b57-de79253befe4?referral_code=3XW3852OBmnD089hMMrtuU&ytag=GPU_GitHub_livetalking)  
-2. Windows Integrated Package <https://pan.quark.cn/s/a040bf5cb065>
+2. Windows Integrated Package <https://pan.quark.cn/s/09c11d046051>
 3. Commercial Version Demo URL <https://www.livetalking.top>
 
 ### 2.6 Documentation
