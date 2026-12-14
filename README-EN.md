@@ -19,7 +19,9 @@ A real-time interactive streaming digital human engine enabling synchronized aud
 
 **Demos**: [wav2lip](https://youtu.be/-ss0H8qLr7E) | [ernerf](https://www.bilibili.com/video/BV1G1421z73r/) | [musetalk](https://youtu.be/vzUMruoZlxc/)
 
-Domestic Mirror: [Gitee](https://gitee.com/lipku/LiveTalking) | [GitCode](https://gitcode.com/lipku/LiveTalking)
+Domestic Mirror: [Gitee](https://gitee.com/lipku/LiveTalking) | [GitCode](https://gitcode.com/lipku/LiveTalking)  
+
+Application-side projects: [Digital Human Live Streaming](https://github.com/lipku/LiveStream) | [Digital Human Voice Interaction](https://github.com/lipku/LiveChat)  
 
 ## ❤️Sponsor
 
@@ -67,7 +69,7 @@ LiveTalking leverages real-time streaming digital human technology to drive virt
 
 | Scenario | Description |
 |----------|-------------|
-| **Virtual Streamer / Live Commerce [LiveStream](https://github.com/lipku/livestream)** | 24/7 unmanned live streaming with LLM-generated sales scripts and action choreography for natural performance |
+| **Virtual Streamer / Live Commerce** | 24/7 unmanned live streaming with LLM-generated sales scripts and action choreography for natural performance |
 | **AI Digital Human Customer Service** | Integrate enterprise knowledge bases for real-time voice Q&A with interruption support |
 | **Online Education / Training** | Digital teacher分身 for course recording, or API-driven digital instructor for real-time lectures |
 | **Intelligent Voice Assistant** | Pair with smart speakers or apps, calling the `/human` API to drive digital human voice interactions |
@@ -124,7 +126,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 
 | Method | Description |
 |--------|-------------|
-| Browser | Open `http://serverip:8010/index.html`, click "Start Connection" to play the digital human video, then enter text and submit |
+| Browser | Open `http://serverip:8010`, click "Start Connection" to play the digital human video, then enter text and submit |
 | API | See [API Docs](docs/api.md) for HTTP-based integration |
 | Desktop App | Download: <https://github.com/lipku/LiveChat/releases> |
 
@@ -133,7 +135,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 | Page | URL | Description |
 |------|-----|-------------|
 | Home | `/index.html` | WebRTC connection + text/audio driver + recording control |
-| Avatar Creator | `/avatar.html` | Upload video to auto-generate digital human avatars |
+| Avatar Creator | `/avatars.html` | Upload video to generate digital human avatars |
 | Admin Console | `/admin.html` | Real-time session monitoring & global configuration |
 
 <img src="./assets/index.jpg" align="middle"/>
@@ -259,5 +261,7 @@ If this repository helps your research or project, please cite our work.
 | X | <https://x.com/livetalking_ai> |
 | Telegram | <https://t.me/livetalking> |
 | WeChat | wxwubug  |
+| Bilibili | <https://space.bilibili.com/349778507> |
+| Youtube | <https://www.youtube.com/@lipku> |
 
 <img src="./assets/qrcode-wechat.jpg" align="middle" />

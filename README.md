@@ -21,7 +21,9 @@
 
 **效果演示**: [wav2lip](https://www.bilibili.com/video/BV1scwBeyELA/) | [ernerf](https://www.bilibili.com/video/BV1G1421z73r/) | [musetalk](https://www.bilibili.com/video/BV1bUwezvEnG/)
 
-国内镜像: [Gitee](https://gitee.com/lipku/LiveTalking) | [GitCode](https://gitcode.com/lipku/LiveTalking)
+国内镜像: [Gitee](https://gitee.com/lipku/LiveTalking) | [GitCode](https://gitcode.com/lipku/LiveTalking)  
+
+应用端项目: [数字人直播](https://github.com/lipku/LiveStream) | [数字人语音交互](https://github.com/lipku/LiveChat)
 
 
 ## ❤️赞助商
@@ -69,7 +71,7 @@ LiveTalking 基于实时流式数字人技术，通过文本或语音驱动虚�
 
 | 场景 | 说明 |
 |------|------|
-| **虚拟主播/直播带货[LiveStream](https://github.com/lipku/livestream)** | 24 小时无人直播，通过 LLM 自动生成带货话术，配合动作编排实现自然表现  |
+| **虚拟主播/直播带货** | 24 小时无人直播，通过 LLM 自动生成带货话术，配合动作编排实现自然表现  |
 | **AI 数字人客服** | 接入企业知识库，用户语音提问，数字人实时回答，支持打断重说 |
 | **在线教育/培训** | 教师数字分身录制课程，或通过 API 驱动数字人讲师实时授课 |
 | **智能语音助手** | 结合智能音箱或 APP，调用 `/human` 接口驱动数字人进行语音对话交互 |
@@ -128,7 +130,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 
 | 方式 | 说明 |
 |------|------|
-| 浏览器 | 打开 `http://serverip:8010/index.html`，点击"开始连接"播放数字人视频，在文本框输入文字提交即可 |
+| 浏览器 | 打开 `http://serverip:8010`，点击"开始连接"播放数字人视频，在文本框输入文字提交即可 |
 | API 调用 | 参考 [API 文档](docs/api.md) 通过 HTTP 接口驱动 |
 | 语音对话客户端 | 下载地址: <https://github.com/lipku/LiveChat/releases> |
 
@@ -137,7 +139,7 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 | 页面 | 地址 | 说明 |
 |------|------|------|
 | 首页 | `/index.html` | WebRTC 连接 + 文本/音频驱动 + 录制控制 |
-| Avatar 生成 | `/avatar.html` | 上传视频自动生成数字人形象 |
+| 形象管理 | `/avatars.html` | 形象列表、上传视频生成数字人形象 |
 | 管理后台 | `/admin.html` | 实时监控会话状态与全局配置 |
 
 <img src="./assets/index.jpg" align="middle"/>
@@ -266,6 +268,8 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 | 微信 | wxwubug (加群请备注) |
 | X | <https://x.com/livetalking_ai> |
 | Telegram | <https://t.me/livetalking> |
+| Bilibili | <https://space.bilibili.com/349778507> |
+| Youtube | <https://www.youtube.com/@lipku> |
 
 
 <img src="./assets/qrcode-wechat.jpg" align="middle" />
