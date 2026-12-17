@@ -231,13 +231,8 @@ python app.py --transport webrtc --model wav2lip --avatar_id wav2lip256_avatar1
 ---
 
 ## 7. 商用版
-|维度|开源版 |商用版 |
-|---|---|---|
-|定位|开源社区版，Apache 2\.0 |商用付费版，面向需要高性能、可运营交付的客户|
-|核心目标|快速体验、二次开发、学习研究|开箱即用的商业交付：性能加速、自适应动作、实时语音互动|
-|技术栈|wav2lip / musetalk / ultralight 三款模型|在开源版基础上新增 wav2lipls 及全套增强能力|  
-
-更多详情 <https://doc.livetalking.ai/docs/service/>  
+提供EchoHead数字人模型以及接入livetalking代码   
+渲染效果显著升级，能够稳定适配头部大幅度运动场景。轻量化模型，占用显存1G，最低可以在2060显卡上运行，3090显卡能达到10并发。[效果演示](https://www.bilibili.com/video/BV1y9CvzNEK4/)｜[体验地址](https://livetalking.top)   
 
 ---
 

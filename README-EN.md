@@ -224,13 +224,8 @@ Available images:
 ---
 
 ## 7. Commercial
-|dimension|Open Source Version|Commercial Version|
-|---|---|---|
-|Positioning|Open Source Community Edition, Apache 2\.0|Commercial paid version, targeted at customers requiring high performance and operable delivery|
-|Core Objectives|Rapid prototyping, secondary development, and academic research|Out Of The Box commercial delivery: performance acceleration, Self\-Adaptation actions, real\-time interaction|
-|Tech Stack|Three models: wav2lip, musetalk and ultralight|Added wav2lip and a full set of enhancement capabilities based on the open\-source version| 
-
-More detail <https://doc.livetalking.ai/en/docs/service/>  
+Includes the EchoHead model and integration code for LiveTalking.  
+Rendering performance has been significantly improved, enabling stable adaptation to scenarios with large‑amplitude head movements. This lightweight model uses only 1 GB of VRAM. It runs on an RTX 2060 as the minimum GPU and supports up to 10 concurrent instances on an RTX 3090. [Demo](https://www.youtube.com/shorts/LbCDbGOnI7Y) | [Try it out](https://livetalking.top)  
 
 ---
 ## 8. Statement
