@@ -60,7 +60,10 @@ def generate_avatar(video_path, avatar_id, save_path='./data/avatars', bbox_shif
         version: 版本
         progress_callback: 进度回调函数，接收 0-100 的整数
     """
-    avatar_save_path = os.path.join(save_path, avatar_id)
+    save_path_abs = os.path.abspath(save_path)
+    avatar_save_path = os.path.abspath(os.path.join(save_path, avatar_id))
+    if avatar_save_path != save_path_abs and not avatar_save_path.startswith(save_path_abs + os.sep):
+        raise ValueError("Invalid avatar_id")
     save_full_path = os.path.join(avatar_save_path, 'full_imgs')
     create_dir(avatar_save_path)
     create_dir(save_full_path)
