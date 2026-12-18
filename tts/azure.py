@@ -10,12 +10,12 @@ from registry import register
 
 @register("tts", "azuretts")
 class AzureTTS(BaseTTS):
-    """Azure 语音合成 (认知服务) — 基于 http 的流式合成。
+    """Azure Text-to-Speech (Cognitive Services) — HTTP-based streaming synthesis.
 
-    音频输出格式固定为 16kHz 16bit mono PCM，通过 synthesizing 回调逐块推送。
+    Audio output format is fixed at 16kHz 16-bit mono PCM, pushed chunk by chunk via the synthesizing callback.
 
-    需要设置环境变量 AZURE_SPEECH_KEY 与 AZURE_TTS_ENDPOINT
-    REF_FILE 用作音色 (voice name)，例如 zh-CN-XiaoxiaoMultilingualNeural。
+    Requires environment variables AZURE_SPEECH_KEY and AZURE_TTS_ENDPOINT.
+    REF_FILE is used as the voice name, e.g., zh-CN-XiaoxiaoMultilingualNeural.
 
     """
 
@@ -27,36 +27,36 @@ class AzureTTS(BaseTTS):
         speech_endpoint = os.getenv("AZURE_TTS_ENDPOINT")
 
         if not speech_key or not speech_endpoint:
-            logger.warning("AzureTTS: AZURE_SPEECH_KEY / AZURE_TTS_ENDPOINT 未设置，请检查环境变量")
+            logger.warning("AzureTTS: AZURE_SPEECH_KEY / AZURE_TTS_ENDPOINT is not set, please check environment variables")
 
         #speech_endpoint = f"wss://{tts_region}.tts.speech.microsoft.com/cognitiveservices/websocket/v2"
         self.speech_config = speechsdk.SpeechConfig(subscription=speech_key, endpoint=speech_endpoint)
         self.speech_config.speech_synthesis_voice_name = self.voice
         self.speech_config.set_speech_synthesis_output_format(speechsdk.SpeechSynthesisOutputFormat.Raw16Khz16BitMonoPcm)
 
-        # 获取内存中流形式的结果
+        # Obtain result as an in-memory stream
         self.speech_synthesizer = speechsdk.SpeechSynthesizer(speech_config=self.speech_config, audio_config=None)
         self.speech_synthesizer.synthesizing.connect(self._on_synthesizing)
         self.speech_synthesizer.synthesis_completed.connect(self._on_completed)
         self.speech_synthesizer.synthesis_canceled.connect(self._on_canceled)
 
-        # 当前消息的流式上下文，供回调附加 eventpoint
+        # Streaming context for the current message so callbacks can attach eventpoint
         self._cur_text = ""
         self._cur_textevent = {}
-        self._first = True       # 是否尚未发送 start 事件
-        self._ended = False      # 是否已发送 end 事件 (防止重复)
-        self._t_start = None     # 首块延迟计时
+        self._first = True       # Whether the start event has not been sent yet
+        self._ended = False      # Whether the end event has already been sent (prevents duplicates)
+        self._t_start = None     # Timer for first-chunk latency
 
         logger.info(f"AzureTTS init: voice={self.voice}")
 
     def txt_to_audio(self, msg: tuple[str, dict]):
         msg_text, textevent = msg
 
-        # 每条消息可覆盖音色
+        # Per-message voice override
         tts_cfg = textevent.get("tts", {})
         voice = tts_cfg.get("ref_file", self.voice)
 
-        # 重置本次消息的流式状态
+        # Reset streaming state for this message
         self.audio_buffer = b''
         self._cur_text = msg_text
         self._cur_textevent = textevent
@@ -69,25 +69,25 @@ class AzureTTS(BaseTTS):
         try:
             result = self.speech_synthesizer.speak_text(msg_text) 
 
-            # # 延迟指标
+            # # Latency metrics
             # fb_latency = int(result.properties.get_property(
             #     speechsdk.PropertyId.SpeechServiceResponse_SynthesisFirstByteLatencyMs
             # ))
             # fin_latency = int(result.properties.get_property(
             #     speechsdk.PropertyId.SpeechServiceResponse_SynthesisFinishLatencyMs
             # ))
-            # logger.info(f"azure音频生成: 首字节延迟 {fb_latency} ms, 完成延迟 {fin_latency} ms, result_id={result.result_id}")
+            # logger.info(f"Azure audio synthesis: first-byte latency {fb_latency} ms, finish latency {fin_latency} ms, result_id={result.result_id}")
         except Exception:
             logger.exception("AzureTTS synthesize error")
             self._finish()
 
-        # 兜底: 若完成回调未触发 (异常等), 这里补发结束标记
+        # Fallback: if completion callback did not fire (e.g., exception), send end marker here
         self._finish()
 
-    # ── 流式回调 ──────────────────────────────────────────────
+    # ── Streaming Callbacks ───────────────────────────────────
 
     def _on_synthesizing(self, evt: speechsdk.SpeechSynthesisEventArgs):
-        """每个音频 chunk 到达时触发 (reason == SynthesizingAudio)。"""
+        """Triggered when each audio chunk arrives (reason == SynthesizingAudio)."""
         if evt.result.reason == speechsdk.ResultReason.Canceled:
             self._finish(error="canceled")
             return
@@ -112,12 +112,12 @@ class AzureTTS(BaseTTS):
             if self._first:
                 eventpoint = {"status": "start", "text": self._cur_text}
                 self._first = False
-                logger.info(f"azure 首块延迟: {time.perf_counter() - self._t_start:.2f}s")
+                logger.info(f"Azure first-chunk latency: {time.perf_counter() - self._t_start:.2f}s")
             eventpoint.update(**self._cur_textevent)
             self.parent.put_audio_frame(frame, eventpoint)
 
     def _on_completed(self, evt: speechsdk.SpeechSynthesisEventArgs):
-        """合成完成 (reason == SynthesizingAudioCompleted)。"""
+        """Synthesis completed (reason == SynthesizingAudioCompleted)."""
         self._finish()
 
     def _on_canceled(self, evt: speechsdk.SpeechSynthesisEventArgs):
@@ -127,7 +127,7 @@ class AzureTTS(BaseTTS):
             error = f"canceled: {details.reason}, {details.error_details}"
         self._finish(error=error)
 
-    # ── 结束处理 (幂等) ───────────────────────────────────────
+    # ── Finish Handling (Idempotent) ──────────────────────────
 
     def _finish(self, error: str = None):
         if self._ended:
@@ -135,9 +135,9 @@ class AzureTTS(BaseTTS):
         self._ended = True
 
         if error:
-            logger.error(f"AzureTTS 合成结束异常: {error}")
+            logger.error(f"AzureTTS synthesis finish error: {error}")
 
-        # 发送结束标记 (与 doubao/omnitts 模式一致)
+        # Send end marker (consistent with doubao/omnitts pattern)
         if self.state == State.RUNNING:
             eventpoint = {"status": "end", "text": self._cur_text}
             eventpoint.update(**self._cur_textevent)

@@ -1,9 +1,9 @@
 ###############################################################################
-#  SQLite 存储层 —— 形象管理（avatars）
+#  SQLite Storage Layer — Avatar Management (avatars)
 #
-#  使用 Python 标准库 sqlite3，零外部依赖。
-#  管理类操作并发极低，采用「连接-执行-提交-关闭」的短连接，
-#  避免 sqlite3 连接跨线程使用的限制。
+#  Uses Python standard library sqlite3 with zero external dependencies.
+#  Admin operations have very low concurrency, so short-lived
+#  "connect-execute-commit-close" connections are used to avoid sqlite3 cross-thread limits.
 ###############################################################################
 
 import os
@@ -12,7 +12,7 @@ from datetime import datetime
 
 from utils.logger import logger
 
-# 由 init_db() 设置的全局数据库路径
+# Global database path set by init_db()
 _db_path = None
 
 
@@ -21,7 +21,7 @@ def _now():
 
 
 def init_db(db_path):
-    """初始化数据库与表结构，并记录全局 db_path。"""
+    """Initialize database and schema, and store global db_path."""
     global _db_path
     _db_path = db_path
     parent = os.path.dirname(os.path.abspath(db_path))
@@ -58,10 +58,10 @@ def _connect(db_path=None):
     return conn
 
 
-# ─── 形象管理 ──────────────────────────────────────────────────────────────
+# ─── Avatar Management ─────────────────────────────────────────────────────
 
 def list_avatars(db_path=None):
-    """返回全部形象记录（按创建时间倒序）。"""
+    """Return all avatar records ordered by creation time descending."""
     conn = _connect(db_path)
     try:
         rows = conn.execute(
@@ -75,7 +75,7 @@ def list_avatars(db_path=None):
 
 def upsert_avatar(avatar_id, name=None, description=None, model_type=None,
                   status=None, db_path=None):
-    """新增或更新形象元数据。未传入的字段保留原值。"""
+    """Insert or update avatar metadata. Omitted fields retain their existing values."""
     conn = _connect(db_path)
     try:
         row = conn.execute(
@@ -109,7 +109,7 @@ def upsert_avatar(avatar_id, name=None, description=None, model_type=None,
 
 
 def update_avatar_status(avatar_id, status, db_path=None):
-    """仅更新已存在形象的生成状态，返回是否命中记录。"""
+    """Update only the generation status of an existing avatar; returns whether a record was matched."""
     conn = _connect(db_path)
     try:
         cur = conn.execute(
@@ -123,7 +123,7 @@ def update_avatar_status(avatar_id, status, db_path=None):
 
 
 def delete_avatar(avatar_id, db_path=None):
-    """删除形象元数据，返回是否有记录被删除。"""
+    """Delete avatar metadata; returns whether any record was deleted."""
     conn = _connect(db_path)
     try:
         cur = conn.execute("DELETE FROM avatars WHERE avatar_id=?", (avatar_id,))

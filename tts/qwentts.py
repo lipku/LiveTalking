@@ -17,61 +17,61 @@ try:
         AudioFormat,
     )
 except ImportError:
-    logger.error("QwenTTS 需要安装 dashscope SDK: pip install dashscope>=1.25.11")
+    logger.error("QwenTTS requires dashscope SDK: pip install dashscope>=1.25.11")
     raise
 
 
-SRC_SR = 24000   # Qwen TTS 只支持 24kHz 输出
-DST_SR = 16000   # 项目标准采样率
+SRC_SR = 24000   # Qwen TTS only supports 24kHz output
+DST_SR = 16000   # Project standard sample rate
 
 
 @register("tts", "qwentts")
 class QwenTTS(BaseTTS):
     """
-    阿里云通义千问实时语音合成 (Qwen TTS Realtime)
-    基于 DashScope Python SDK (dashscope >= 1.25.11)
-    使用 commit 模式：只建立一次 WebSocket 连接，每次合成通过 append_text + commit 触发。
+    Alibaba Cloud Qwen Realtime TTS (Qwen TTS Realtime)
+    Based on DashScope Python SDK (dashscope >= 1.25.11)
+    Uses commit mode: establishes a single WebSocket connection and triggers each synthesis via append_text + commit.
 
-    需要设置环境变量 DASHSCOPE_API_KEY。
-    用法:
+    Requires environment variable DASHSCOPE_API_KEY.
+    Usage:
         python app.py --tts qwentts --REF_FILE Cherry
-    其中 REF_FILE 用作音色名称 (voice)，如 Cherry / Ethan 等系统音色。
+    Where REF_FILE is used as the voice name, such as system voices Cherry / Ethan.
     """
 
     def __init__(self, opt, parent):
         super().__init__(opt, parent)
 
-        # 音色名, 复用 REF_FILE 参数
+        # Voice name, reusing REF_FILE parameter
         self.voice = opt.REF_FILE if opt.REF_FILE else 'Cherry'
-        # 模型名
+        # Model name
         self.model = getattr(opt, 'qwen_tts_model', 'qwen3-tts-flash-realtime')
         # WebSocket URL
         self.ws_url = getattr(opt, 'qwen_tts_url',
                               'wss://dashscope.aliyuncs.com/api-ws/v1/realtime')
 
-        # 设置 DashScope API Key
+        # Set DashScope API Key
         api_key = getattr(opt, 'dashscope_api_key', None) or os.environ.get('DASHSCOPE_API_KEY')
         if api_key:
             dashscope.api_key = api_key
         else:
-            logger.warning("QwenTTS: DASHSCOPE_API_KEY 未设置，请设置环境变量或通过参数传入")
+            logger.warning("QwenTTS: DASHSCOPE_API_KEY is not set, please set the environment variable or pass via argument")
 
-        # ---------- 内部状态 ----------
-        self._remainder = np.array([], dtype=np.float32)  # 上次重采样后不足一 chunk 的 16kHz 样本
+        # ---------- Internal State ----------
+        self._remainder = np.array([], dtype=np.float32)  # Leftover 16kHz samples smaller than one chunk from previous resample
         self._response_event = threading.Event()
-        self._first_chunk = True          # 当前合成的一句话里的第一个音频包
+        self._first_chunk = True          # First audio packet of the current synthesized utterance
         self._current_text = ''
         self._current_textevent = {}
 
-        # ---------- 回调类 ----------
+        # ---------- Callback Class ----------
         tts_ref = self
 
         class _Callback(QwenTtsRealtimeCallback):
             def on_open(self) -> None:
-                logger.info("QwenTTS WebSocket 连接已建立")
+                logger.info("QwenTTS WebSocket connection established")
 
             def on_close(self, close_status_code, close_msg) -> None:
-                logger.info(f"QwenTTS WebSocket 关闭: code={close_status_code}, msg={close_msg}")
+                logger.info(f"QwenTTS WebSocket closed: code={close_status_code}, msg={close_msg}")
                 tts_ref._response_event.set()
 
             def on_event(self, response: dict) -> None:
@@ -93,13 +93,13 @@ class QwenTTS(BaseTTS):
                         tts_ref._response_event.set()
 
                     elif event_type == 'error':
-                        logger.error(f"QwenTTS 错误: {response}")
+                        logger.error(f"QwenTTS error: {response}")
                         tts_ref._response_event.set()
 
                 except Exception as e:
-                    logger.exception(f"QwenTTS 回调处理异常: {e}")
+                    logger.exception(f"QwenTTS callback exception: {e}")
 
-        # ---------- 建立唯一连接 ----------
+        # ---------- Establish Single Connection ----------
         self._callback = _Callback()
         self._tts_client = QwenTtsRealtime(
             model=self.model,
@@ -109,13 +109,13 @@ class QwenTTS(BaseTTS):
         self._tts_client.connect()
         self._tts_client.update_session(
             voice=self.voice,
-            response_format=AudioFormat.PCM_24000HZ_MONO_16BIT,  # Qwen TTS 只支持 24kHz 输出
+            response_format=AudioFormat.PCM_24000HZ_MONO_16BIT,  # Qwen TTS only supports 24kHz output
             sample_rate=16000,
             mode='commit',
         )
-        logger.info(f"QwenTTS 初始化完成: model={self.model}, voice={self.voice}")
+        logger.info(f"QwenTTS initialized: model={self.model}, voice={self.voice}")
 
-    # ========================== 核心方法 ==========================
+    # ========================== Core Method ==========================
 
     def txt_to_audio(self, msg: tuple[str, dict]):
         text, textevent = msg
@@ -123,7 +123,7 @@ class QwenTTS(BaseTTS):
 
         ref_file = textevent.get('tts', {}).get('ref_file',self.voice)
 
-        # 重置状态
+        # Reset state
         self._remainder = np.array([], dtype=np.float32)
         self._first_chunk = True
         self._current_text = text
@@ -131,7 +131,7 @@ class QwenTTS(BaseTTS):
         self._response_event.clear()
 
         try:
-            #logger.info(f"QwenTTS 发送文本: {text[:80]}...")
+            #logger.info(f"QwenTTS sending text: {text[:80]}...")
             if ref_file != self.voice:
                 logger.info(f'ref_file:{ref_file},self.voice:{self.voice}')
                 self.voice=ref_file
@@ -139,39 +139,39 @@ class QwenTTS(BaseTTS):
                 self._tts_client.connect()
                 self._tts_client.update_session(
                     voice=self.voice,
-                    response_format=AudioFormat.PCM_24000HZ_MONO_16BIT,  # Qwen TTS 只支持 24kHz 输出
+                    response_format=AudioFormat.PCM_24000HZ_MONO_16BIT,  # Qwen TTS only supports 24kHz output
                     sample_rate=16000,
                     mode='commit',
                 )
             self._tts_client.append_text(text)
             self._tts_client.commit()
 
-            # 等待 response.done（音频在回调中流式处理）
+            # Wait for response.done (audio is streamed in the callback)
             self._response_event.wait(timeout=60)
 
             t_end = time.perf_counter()
-            logger.info(f"QwenTTS 合成完成，耗时: {t_end - t_start:.2f}s")
+            logger.info(f"QwenTTS synthesis completed in {t_end - t_start:.2f}s")
 
         except Exception as e:
-            logger.exception(f"QwenTTS txt_to_audio 异常: {e}")
+            logger.exception(f"QwenTTS txt_to_audio exception: {e}")
 
-    # ========================== 流式音频处理（回调中调用）==========================
+    # ========================== Streaming Audio Processing (called in callback) ==========================
 
     def _on_audio_data(self, pcm_data: bytes):
-        """收到 PCM 24kHz 16bit mono 音频，一次性 resample 到 16kHz 后分块推送"""
+        """Receive PCM 24kHz 16-bit mono audio, resample to 16kHz in one pass, and push in chunks"""
         if self.state != State.RUNNING:
             self._remainder = np.array([], dtype=np.float32)
             return
 
-        # 整段 24kHz PCM -> float32 -> 一次性 resample 到 16kHz
+        # Full 24kHz PCM -> float32 -> resample to 16kHz in one pass
         samples_16k = np.frombuffer(pcm_data, dtype=np.int16).astype(np.float32) / 32768.0
         #samples_16k = resampy.resample(x=samples_24k, sr_orig=SRC_SR, sr_new=DST_SR)
 
-        # 拼接上次剩余
+        # Prepend leftover samples from previous chunk
         if self._remainder.shape[0] > 0:
             samples_16k = np.concatenate([self._remainder, samples_16k])
 
-        # 按 self.chunk (320 samples = 20ms @16kHz) 分块推送
+        # Push in chunks of self.chunk (320 samples = 20ms @16kHz)
         idx = 0
         total = samples_16k.shape[0]
         while total - idx >= self.chunk and self.state == State.RUNNING:
@@ -184,16 +184,16 @@ class QwenTTS(BaseTTS):
             self.parent.put_audio_frame(frame, eventpoint)
             idx += self.chunk
 
-        # 不足一 chunk 的留到下次
+        # Save partial chunk remainder for next iteration
         self._remainder = samples_16k[idx:] if idx < total else np.array([], dtype=np.float32)
 
     def _flush_remainder(self):
-        """合成完毕，推送剩余样本并发送 end 事件"""
+        """Synthesis finished: push remaining samples and send end event"""
         if self.state != State.RUNNING:
             self._remainder = np.array([], dtype=np.float32)
             return
 
-        # 推送剩余完整 chunk
+        # Push remaining full chunks
         if self._remainder.shape[0] >= self.chunk:
             idx = 0
             total = self._remainder.shape[0]
@@ -209,11 +209,11 @@ class QwenTTS(BaseTTS):
 
         self._remainder = np.array([], dtype=np.float32)
 
-        # 发送 end 事件
+        # Send end event
         eventpoint = {'status': 'end', 'text': self._current_text}
         eventpoint.update(**self._current_textevent)
         self.parent.put_audio_frame(np.zeros(self.chunk, np.float32), eventpoint)
 
     def stop_tts(self):
         self._tts_client.close()
-        logger.info("QwenTTS 已关闭")
+        logger.info("QwenTTS closed")

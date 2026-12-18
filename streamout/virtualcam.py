@@ -1,5 +1,5 @@
 ###############################################################################
-#  Output — 虚拟摄像头输出
+#  Output — Virtual Camera Output
 ###############################################################################
 
 import queue
@@ -18,16 +18,16 @@ if TYPE_CHECKING:
 
 @register("streamout", "virtualcam")
 class VirtualCamOutput(BaseOutput):
-    """虚拟摄像头输出模式 — 通过 pyvirtualcam 输出到虚拟摄像头
+    """Virtual camera output mode — outputs to a virtual camera via pyvirtualcam
 
-    视频发送由独立线程按固定节拍驱动：
-    - push_video_frame 只入队，不阻塞推理/渲染线程；
-    - 发送线程每 1/fps 秒出一帧，没有新帧时重复上一帧，保证消费端
-      （OBS/Zoom/微信等）拿到稳定的帧间隔，避免帧忽快忽慢造成卡顿；
-    - 落后时重新对齐节拍而不是连续补帧，避免突发。
+    Video sending is driven by an independent thread at a fixed cadence:
+    - push_video_frame only enqueues frames without blocking inference/render threads;
+    - The sender thread emits one frame every 1/fps seconds, repeating the last frame when no
+      new frame is available so consumers (OBS/Zoom/WeChat, etc.) receive steady intervals without jitter;
+    - When falling behind, it realigns the cadence instead of bursting catch-up frames.
     """
 
-    MAX_VIDEO_QUEUE = 50  # 视频帧队列上限，正常运行时靠 get_buffer_size 限流，不会积压
+    MAX_VIDEO_QUEUE = 50  # Video frame queue cap; normally throttled via get_buffer_size to avoid backlog
 
     def __init__(self, opt=None, parent: Optional['BaseAvatar'] = None, **kwargs):
         super().__init__(opt, parent)
@@ -43,11 +43,11 @@ class VirtualCamOutput(BaseOutput):
         self._audio_thread = None
         self._quit_event = None
 
-        #统计视频帧率用（发送端实际出帧率）
+        # Video FPS statistics (actual output FPS on sender side)
         self.framecount = 0
         self.lasttime = time.perf_counter()
         self.totaltime = 0
-        #统计管线真实产帧率（进入输出端的帧）
+        # Actual pipeline production FPS (frames entering the output)
         self.src_framecount = 0
         self.src_lasttime = time.perf_counter()
         self.src_totaltime = 0
@@ -56,7 +56,7 @@ class VirtualCamOutput(BaseOutput):
         import pyaudio
         p = pyaudio.PyAudio()
 
-        # 使用用户指定的设备索引，或自动选择默认设备
+        # Use user-specified device index, or auto-select default device
         if self.audio_output_device is not None:
             output_device_index = self.audio_output_device
             try:
@@ -66,13 +66,13 @@ class VirtualCamOutput(BaseOutput):
                 logger.warning(f"[VirtualCam Audio] Device index {output_device_index} not found, using default")
                 output_device_index = None
         else:
-            # 获取默认输出设备
+            # Get default output device
             try:
                 default_output_info = p.get_default_output_device_info()
                 output_device_index = default_output_info['index']
                 logger.info(f"[VirtualCam Audio] Using default output device: {default_output_info['name']} (index {output_device_index})")
             except:
-                # 如果无法获取默认设备，使用 None 让 PyAudio 自动选择
+                # If default device cannot be retrieved, pass None to let PyAudio auto-select
                 output_device_index = None
                 logger.warning("[VirtualCam Audio] Cannot get default output device, using system default")
 
@@ -108,7 +108,7 @@ class VirtualCamOutput(BaseOutput):
         next_t = time.perf_counter()
         self.lasttime = time.perf_counter()
         while not self._quit_event.is_set():
-            # 取下一帧；没有新帧时沿用上一帧，保证输出节奏不中断
+            # Fetch next frame; reuse last frame if none available to maintain steady output cadence
             try:
                 frame = self._video_queue.get_nowait()
             except queue.Empty:
@@ -121,10 +121,10 @@ class VirtualCamOutput(BaseOutput):
                     except Exception as e:
                         logger.error(f"[VirtualCam] init failed: {e}")
                         break
-                # pyvirtualcam 需要 RGB 格式，而 cv2 渲染的是 BGR 格式，需要转换
+                # pyvirtualcam expects RGB format, while cv2 renders BGR, so convert it
                 self._last_frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-            if self._last_frame_rgb is None:  # 首帧还没到
+            if self._last_frame_rgb is None:  # First frame has not arrived yet
                 if self._quit_event.wait(0.005):
                     break
                 continue
@@ -140,7 +140,7 @@ class VirtualCamOutput(BaseOutput):
                 logger.error(f"[VirtualCam] send failed: {e}")
                 break
 
-            # 重复帧也计入，反映虚拟摄像头实际出帧率
+            # Include repeated frames to reflect actual virtual camera output FPS
             self.totaltime += (time.perf_counter() - self.lasttime)
             self.framecount += 1
             self.lasttime = time.perf_counter()
@@ -150,7 +150,7 @@ class VirtualCamOutput(BaseOutput):
                 self.totaltime = 0
 
             next_t += interval
-            # 处理线程被卡住导致落后时重新对齐节拍，避免连续补帧造成突发
+            # Realign cadence when falling behind due to thread stalls to avoid burst catch-up frames
             if time.perf_counter() - next_t > interval:
                 next_t = time.perf_counter() + interval
         if self._cam is not None:
@@ -158,7 +158,7 @@ class VirtualCamOutput(BaseOutput):
             self._cam = None
 
     def start(self) -> None:
-        """启动虚拟摄像头视频/音频发送线程，摄像头在收到首帧后初始化"""
+        """Start virtual camera video/audio sender threads; camera initializes upon receiving the first frame"""
         try:
             import pyvirtualcam
         except ImportError:
@@ -181,7 +181,7 @@ class VirtualCamOutput(BaseOutput):
         if not isinstance(frame, np.ndarray) or self._video_queue is None:
             return
 
-        # 统计管线真实产帧率（与发送端的实际出帧率区分，产帧不足时发送端会重复上一帧）
+        # Track actual pipeline production FPS (distinct from sender output FPS, which repeats frames when starved)
         self.src_totaltime += (time.perf_counter() - self.src_lasttime)
         self.src_framecount += 1
         self.src_lasttime = time.perf_counter()
@@ -193,7 +193,7 @@ class VirtualCamOutput(BaseOutput):
         try:
             self._video_queue.put_nowait(frame)
         except queue.Full:
-            # 输出端长时间不消费（如虚拟摄像头后端卡顿）：丢弃最旧帧，保证引擎不被阻塞
+            # Output consumer stalled (e.g., virtual camera backend hung): drop oldest frame so engine never blocks
             try:
                 self._video_queue.get_nowait()
             except queue.Empty:
@@ -209,7 +209,7 @@ class VirtualCamOutput(BaseOutput):
             self.parent.notify(eventpoint)
 
     def get_buffer_size(self) -> int:
-        # 供渲染线程限流，避免管线跑在播放前面导致音视频延迟持续增大
+        # Used by render thread for throttling so the pipeline does not outpace playback and accumulate A/V latency
         return self._video_queue.qsize() if self._video_queue else 0
 
     def stop(self) -> None:
@@ -221,7 +221,7 @@ class VirtualCamOutput(BaseOutput):
         if self._audio_thread:
             self._audio_thread.join(timeout=2)
             self._audio_thread = None
-        if self._cam is not None:  # 发送线程异常退出时兜底关闭
+        if self._cam is not None:  # Fallback close if sender thread exited abnormally
             try:
                 self._cam.close()
             except Exception:

@@ -48,17 +48,17 @@ def create_dir(dir_path):
 
 def generate_avatar(video_path, avatar_id, save_path='./data/avatars', bbox_shift=0, extra_margin=10, parsing_mode='jaw', version='v15', progress_callback=None):
     """
-    生成avatar的核心逻辑
+    Core logic for generating an avatar
 
     Args:
-        video_path: 输入视频路径
+        video_path: Input video path
         avatar_id: Avatar ID
-        save_path: 保存根路径
-        bbox_shift: 边界框偏移
-        extra_margin: 额外边距
-        parsing_mode: 解析模式
-        version: 版本
-        progress_callback: 进度回调函数，接收 0-100 的整数
+        save_path: Root output directory
+        bbox_shift: Bounding box shift offset
+        extra_margin: Extra cropping margin
+        parsing_mode: Face parsing mode
+        version: Model version
+        progress_callback: Progress callback receiving an integer from 0 to 100
     """
     avatar_save_path = os.path.join(save_path, avatar_id)
     save_full_path = os.path.join(avatar_save_path, 'full_imgs')
@@ -156,7 +156,7 @@ def generate_avatar(video_path, avatar_id, save_path='./data/avatars', bbox_shif
     torch.save(input_latent_list, os.path.join(latents_out_path))
 
     if progress_callback: progress_callback(100)
-    print("Avatar 生成完成！")
+    print("Avatar generation completed!")
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()

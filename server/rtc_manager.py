@@ -1,5 +1,5 @@
 ###############################################################################
-#  WebRTC 连接管理 + RTC 音频/视频接收
+#  WebRTC Connection Management + RTC Audio/Video Reception
 ###############################################################################
 
 import json
@@ -17,7 +17,7 @@ from utils.logger import logger
 
 
 # def _rand_session_id(n: int = 6) -> int:
-#     """生成 N 位随机 session ID"""
+#     """Generate a random N-digit session ID"""
 #     return random.randint(10 ** (n - 1), 10 ** n - 1)
 
 
@@ -26,22 +26,22 @@ from server.session_manager import MaxSessionError
 
 class RTCManager:
     """
-    WebRTC 连接管理器。
+    WebRTC Connection Manager.
     
-    管理 PeerConnection 生命周期、音视频轨道收发、DataChannel。
+    Manages PeerConnection lifecycle, audio/video tracks, and DataChannel.
     """
 
     def __init__(self, opt):
         """
         Args:
-            opt: 全局配置
+            opt: Global configuration
         """
         self.opt = opt
         self.pcs: set = set()
 
     async def _create_pc_and_answer(self, avatar_session, sessionid, offer):
-        """创建 PeerConnection、添加轨道、SDP 交换，返回已完成 answer 的 pc"""
-        # stun 为空时传空列表（禁用 STUN），否则传入指定 STUN
+        """Create PeerConnection, add tracks, exchange SDP, and return answered pc"""
+        # Pass empty list when stun is empty (disable STUN), otherwise use specified STUN
         ice_servers = [RTCIceServer(urls=self.opt.stun)] if self.opt.stun else []
         pc = RTCPeerConnection(
             configuration=RTCConfiguration(iceServers=ice_servers)
@@ -56,13 +56,13 @@ class RTCManager:
                 self.pcs.discard(pc)
                 session_manager.remove_session(sessionid)
 
-        # 添加发送轨道
+        # Add outbound tracks
         from server.webrtc import HumanPlayer
         player = HumanPlayer(avatar_session)
         pc.addTrack(player.audio)
         pc.addTrack(player.video)
 
-        # 设置编解码器偏好
+        # Set codec preferences
         capabilities = RTCRtpSender.getCapabilities("video")
         preferences = list(filter(lambda x: x.name == "H264", capabilities.codecs))
         preferences += list(filter(lambda x: x.name == "VP8", capabilities.codecs))
@@ -70,7 +70,7 @@ class RTCManager:
         transceiver = pc.getTransceivers()[1]
         transceiver.setCodecPreferences(preferences)
 
-        # DataChannel（推送字幕等消息）
+        # DataChannel (pushes subtitles and other messages)
         self._setup_datachannel(pc, avatar_session)
 
         await pc.setRemoteDescription(offer)
@@ -80,7 +80,7 @@ class RTCManager:
         return pc
 
     async def handle_offer(self, request):
-        """处理 WebRTC offer 信令"""
+        """Handle WebRTC offer signaling"""
         params = await request.json()
         offer = RTCSessionDescription(sdp=params["sdp"], type=params["type"])
 
@@ -108,7 +108,7 @@ class RTCManager:
         )
 
     def _setup_datachannel(self, pc, avatar_session):
-        """设置 DataChannel：把 avatar_session 的消息队列推送到客户端"""
+        """Configure DataChannel: push messages from avatar_session queue to client"""
         async def send_msg(channel, msgqueue):
             try:
                 while True:
@@ -142,15 +142,15 @@ class RTCManager:
 
     async def handle_whep(self, request):
         """
-        处理 WHEP 信令（WebRTC HTTP Egress Protocol）
+        Handle WHEP signaling (WebRTC HTTP Egress Protocol)
 
-        - 请求 body 为裸 SDP offer（Content-Type: application/sdp）
-        - 扩展参数通过 query string 传入（avatar, tts, tts_server 等）
-        - 返回 SDP answer（Content-Type: application/sdp）
-        - sessionid 通过 X-Session-ID 响应头返回
+        - Request body is raw SDP offer (Content-Type: application/sdp)
+        - Extra parameters are passed via query string (avatar, tts, tts_server, etc.)
+        - Returns SDP answer (Content-Type: application/sdp)
+        - sessionid is returned via X-Session-ID response header
         """
         params = dict(request.query)
-        # 客户端可通过 query param 自定义 sessionid，不传则自动生成
+        # Client may specify a custom sessionid via query param; auto-generated if omitted
         client_sid = params.pop("sessionid", None)
 
         offer_sdp = await request.text()
@@ -179,7 +179,7 @@ class RTCManager:
         )
 
     async def handle_rtcpush(self, push_url, sessionid: str):
-        """RTCPush 模式：主动推流"""
+        """RTCPush mode: actively push stream"""
         import aiohttp
         await session_manager.create_session({}, sessionid)
         avatar_session = session_manager.get_session(sessionid)
@@ -210,7 +210,7 @@ class RTCManager:
         )
 
     async def shutdown(self):
-        """关闭所有 PeerConnection"""
+        """Close all PeerConnections"""
         coros = [pc.close() for pc in self.pcs]
         await asyncio.gather(*coros)
         self.pcs.clear()

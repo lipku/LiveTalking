@@ -1,20 +1,20 @@
-# LiveTalking API 接口文档
+# LiveTalking API Documentation
 
-基础路径：`http://<host>:<listenport>`
+Base URL: `http://<host>:<listenport>`
 
-除 WebRTC 信令（`/offer`、`/whep`）和文件下载（`/record/{sessionid}`）外，接口统一返回格式：
+Except for WebRTC signaling (`/offer`, `/whep`) and file downloads (`/record/{sessionid}`), all endpoints return a unified JSON response format:
 
 ```json
 { "code": 0, "msg": "ok", "data": {} }
 ```
 
-`code` 为 0 表示成功，非 0 表示错误。
+A `code` of `0` indicates success; any non-zero value indicates an error.
 
 ---
 
 ## 1. WebRTC Offer (JSON)
 
-交换 SDP 以建立 WebRTC 连接，扩展参数在 JSON body 中。
+Exchanges SDP to establish a WebRTC connection, with extra parameters passed in the JSON body.
 
 ```
 POST /offer
@@ -22,18 +22,18 @@ POST /offer
 
 **Content-Type**: `application/json`
 
-| 参数 | 必填 | 类型 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `sdp` | 是 | string | — | WebRTC Offer SDP |
-| `type` | 是 | string | — | 必须为 `offer` |
-| `avatar` | 否 | string | 启动参数值 | 指定数字人 ID（`data/avatars` 下的目录名） |
-| `refaudio` | 否 | string | — | 参考音频 |
-| `reftext` | 否 | string | — | 参考文本 |
-| `custom_config` | 否 | string | — | 动作编排配置 JSON 字符串 |
+| Parameter | Required | Type | Default | Description |
+|-----------|----------|------|---------|-------------|
+| `sdp` | Yes | string | — | WebRTC Offer SDP |
+| `type` | Yes | string | — | Must be `offer` |
+| `avatar` | No | string | Startup arg | Target avatar ID (directory name under `data/avatars`) |
+| `refaudio` | No | string | — | Reference audio |
+| `reftext` | No | string | — | Reference text |
+| `custom_config` | No | string | — | Custom action orchestration config JSON string |
 
-> 模型（`--model`）在服务启动时固定，不能按会话切换。
+> The model (`--model`) is fixed at server startup and cannot be switched per session.
 
-**响应** (200):
+**Response** (200):
 
 ```json
 {
@@ -43,14 +43,14 @@ POST /offer
 }
 ```
 
-> 客户端如需接收字幕等服务器推送，可在创建 offer 前自建 DataChannel，详见 [11. DataChannel 事件推送（字幕）](#11-datachannel-事件推送字幕)。
+> If the client wants to receive server-pushed events such as subtitles, create a DataChannel before creating the offer. See [11. DataChannel Event Push (Subtitles)](#11-datachannel-event-push-subtitles).
 
 ---
 
 ## 2. WebRTC Offer (WHEP)
 
-符合 [WHEP 协议](https://datatracker.ietf.org/doc/draft-ietf-wish-whep/)（WebRTC HTTP Egress Protocol）。
-SDP offer 以 `application/sdp` 裸文本发送，扩展参数通过 query string 传递。
+Conforms to the [WHEP protocol](https://datatracker.ietf.org/doc/draft-ietf-wish-whep/) (WebRTC HTTP Egress Protocol).
+The SDP offer is sent as raw `application/sdp` text, and extra parameters are passed via the query string.
 
 ```
 POST /whep
@@ -58,33 +58,33 @@ POST /whep
 
 **Content-Type**: `application/sdp`
 
-**Query 参数**:
+**Query Parameters**:
 
-| 参数 | 必填 | 类型 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `avatar` | 否 | string | 启动参数值 | 指定数字人 ID（`data/avatars` 下的目录名） |
-| `refaudio` | 否 | string | — | 参考音频 |
-| `reftext` | 否 | string | — | 参考文本 |
-| `custom_config` | 否 | string | — | 动作编排配置 JSON 字符串 |
+| Parameter | Required | Type | Default | Description |
+|-----------|----------|------|---------|-------------|
+| `avatar` | No | string | Startup arg | Target avatar ID (directory name under `data/avatars`) |
+| `refaudio` | No | string | — | Reference audio |
+| `reftext` | No | string | — | Reference text |
+| `custom_config` | No | string | — | Custom action orchestration config JSON string |
 
-**Body**: SDP offer 裸文本，例如：
+**Body**: Raw SDP offer text, for example:
 
 ```
 v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\n...
 ```
 
-**响应** (201):
+**Response** (201):
 
 - `Content-Type`: `application/sdp`
-- `X-Session-ID`: 生成的会话 ID（UUID）
+- `X-Session-ID`: Generated session ID (UUID)
 
-Body 为 SDP answer 裸文本：
+The response body is the raw SDP answer text:
 
 ```
 v=0\r\no=- ...\r\n...
 ```
 
-**客户端示例**:
+**Client Example**:
 
 ```javascript
 const params = new URLSearchParams({
@@ -105,9 +105,9 @@ await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp });
 
 ---
 
-## 3. 文本驱动 (Human)
+## 3. Text-Driven Speech (Human)
 
-发送文本驱动数字人说话，支持直接复读或 LLM 对话。
+Sends text to drive the digital human to speak, supporting direct echo or LLM chat.
 
 ```
 POST /human
@@ -115,15 +115,15 @@ POST /human
 
 **Content-Type**: `application/json`
 
-| 参数 | 必填 | 类型 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `sessionid` | 是 | string | — | 会话 ID |
-| `text` | 是 | string | — | 输入文本 |
-| `type` | 是 | string | — | `echo`: 直接复读; `chat`: 触发 LLM 回答 |
-| `interrupt` | 否 | bool | false | 是否打断当前播报 |
-| `tts` | 否 | object | — | 透传给 TTS 的配置（如 `voice`, `emotion`） |
+| Parameter | Required | Type | Default | Description |
+|-----------|----------|------|---------|-------------|
+| `sessionid` | Yes | string | — | Session ID |
+| `text` | Yes | string | — | Input text |
+| `type` | Yes | string | — | `echo`: speak text directly; `chat`: trigger an LLM response |
+| `interrupt` | No | bool | false | Whether to interrupt current playback |
+| `tts` | No | object | — | Pass-through TTS options (e.g., `voice`, `emotion`) |
 
-**响应**:
+**Response**:
 
 ```json
 { "code": 0, "msg": "ok" }
@@ -131,9 +131,9 @@ POST /human
 
 ---
 
-## 4. 音频驱动 (Human Audio)
+## 4. Audio-Driven Speech (Human Audio)
 
-上传音频文件驱动数字人。
+Uploads an audio file to drive the digital human.
 
 ```
 POST /humanaudio
@@ -141,12 +141,12 @@ POST /humanaudio
 
 **Content-Type**: `multipart/form-data`
 
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| `sessionid` | 是 | string | 会话 ID |
-| `file` | 是 | file | 音频文件 |
+| Parameter | Required | Type | Description |
+|-----------|----------|------|-------------|
+| `sessionid` | Yes | string | Session ID |
+| `file` | Yes | file | Audio file |
 
-**响应**:
+**Response**:
 
 ```json
 { "code": 0, "msg": "ok" }
@@ -154,19 +154,19 @@ POST /humanaudio
 
 ---
 
-## 5. 打断播报
+## 5. Interrupt Speech
 
-立即清空当前会话的音频队列。
+Immediately clears the audio queue of the current session.
 
 ```
 POST /interrupt_talk
 ```
 
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| `sessionid` | 是 | string | 会话 ID |
+| Parameter | Required | Type | Description |
+|-----------|----------|------|-------------|
+| `sessionid` | Yes | string | Session ID |
 
-**响应**:
+**Response**:
 
 ```json
 { "code": 0, "msg": "ok" }
@@ -174,17 +174,17 @@ POST /interrupt_talk
 
 ---
 
-## 6. 查询说话状态
+## 6. Check Speaking Status
 
 ```
 POST /is_speaking
 ```
 
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| `sessionid` | 是 | string | 会话 ID |
+| Parameter | Required | Type | Description |
+|-----------|----------|------|-------------|
+| `sessionid` | Yes | string | Session ID |
 
-**响应**:
+**Response**:
 
 ```json
 {
@@ -196,20 +196,20 @@ POST /is_speaking
 
 ---
 
-## 7. 录制控制
+## 7. Recording Control
 
-控制服务器端的渲染录制。
+Controls server-side rendering recording.
 
 ```
 POST /record
 ```
 
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| `sessionid` | 是 | string | 会话 ID |
-| `type` | 是 | string | `start_record`: 开始录制; `end_record`: 停止并合成 |
+| Parameter | Required | Type | Description |
+|-----------|----------|------|-------------|
+| `sessionid` | Yes | string | Session ID |
+| `type` | Yes | string | `start_record`: start recording; `end_record`: stop and finalize |
 
-**响应**:
+**Response**:
 
 ```json
 { "code": 0, "msg": "ok" }
@@ -217,32 +217,32 @@ POST /record
 
 ---
 
-## 8. 下载录像
+## 8. Download Recording
 
-下载录制完成的 MP4 文件。
+Downloads the recorded MP4 file.
 
 ```
 GET /record/{sessionid}
 ```
 
-**路径参数**: `sessionid` — 会话 ID
+**Path Parameter**: `sessionid` — Session ID
 
-**响应**: MP4 文件流。若文件不存在返回 404。
+**Response**: MP4 file stream. Returns 404 if the file does not exist.
 
 ---
 
-## 9. 设置动作编排 (Audiotype)
+## 9. Set Custom Action (Audiotype)
 
 ```
 POST /set_audiotype
 ```
 
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| `sessionid` | 是 | string | 会话 ID |
-| `audiotype` | 是 | int | 预定义的动作/状态索引 |
+| Parameter | Required | Type | Description |
+|-----------|----------|------|-------------|
+| `sessionid` | Yes | string | Session ID |
+| `audiotype` | Yes | int | Predefined action/state index |
 
-**响应**:
+**Response**:
 
 ```json
 { "code": 0, "msg": "ok" }
@@ -250,93 +250,93 @@ POST /set_audiotype
 
 ---
 
-## 10. SSE 事件流
+## 10. SSE Event Stream
 
 ```
 GET /sse?sessionid=<sessionid>
 ```
 
-**协议**: Server-Sent Events (SSE)
+**Protocol**: Server-Sent Events (SSE)
 
-用于接收**服务器→客户端**的异步状态推送（播报事件、状态变化等）
+Used to receive asynchronous **server -> client** status push events (speech events, state changes, etc.).
 
-**请求参数 (Query)**:
+**Query Parameters**:
 
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| `sessionid` | 是 | string | 会话 ID |
+| Parameter | Required | Type | Description |
+|-----------|----------|------|-------------|
+| `sessionid` | Yes | string | Session ID |
 
-**响应格式**: `Content-Type: text/event-stream`
+**Response Format**: `Content-Type: text/event-stream`
 
-每条事件一行 JSON，格式为：
+Each event is one line of JSON in the format:
 
 ```
 data: {"status": "start"}
 
 ```
 
-**客户端示例**:
+**Client Example**:
 
 ```javascript
 const es = new EventSource(`/sse?sessionid=${sessionid}`);
 es.onmessage = (event) => {
     const data = JSON.parse(event.data);
-    // data 为服务器推送的播报状态/事件
+    // data contains speech status/events pushed by the server
 };
 es.onerror = () => {
-    // 连接出错或服务端主动断开，EventSource 会自动重连
+    // On connection error or server disconnect, EventSource reconnects automatically
 };
 
-// 断开时
+// When disconnecting
 es.close();
 ```
 
-> SSE 与 DataChannel 推送的是同一份消息队列，二选一即可。
+> SSE and DataChannel push from the same message queue — you only need to use one of them.
 
 ---
 
-## 11. DataChannel 事件推送（字幕）
+## 11. DataChannel Event Push (Subtitles)
 
-在 WebRTC 连接中通过 DataChannel 接收**服务器→客户端**的实时事件（字幕、播报状态），作为 SSE 的替代方案。
+Receives real-time **server -> client** events (subtitles, speech status) over a WebRTC DataChannel as an alternative to SSE.
 
-**建立方式**: 客户端在创建 offer 之前自建 data channel，label 固定为 `chat`：
+**Setup**: Before creating the offer, the client creates a data channel with the fixed label `chat`:
 
 ```javascript
 pc = new RTCPeerConnection(config);
 
 dc = pc.createDataChannel('chat');
 dc.addEventListener('message', (evt) => {
-    const data = JSON.parse(evt.data);   // 字幕/状态事件
+    const data = JSON.parse(evt.data);   // Subtitle / status event
 });
 dc.addEventListener('open',  () => console.log('datachannel open'));
 dc.addEventListener('close', () => console.log('datachannel close'));
 
-negotiate();   // 之后照常 POST /offer
+negotiate();   // Then POST /offer as usual
 ```
 
-服务端在收到 `datachannel` 后，会为该通道创建一个消息队列，把 `avatar_session` 的所有事件以 JSON 字符串推送过来。
+When the server receives the `datachannel`, it creates a message queue for that channel and pushes all `avatar_session` events as JSON strings.
 
-**服务器→客户端消息**:
+**Server -> Client Messages**:
 
 ```json
-{ "status": "start", "text": "你好，欢迎使用LiveTalking" }
-{ "status": "end",   "text": "你好，欢迎使用LiveTalking" }
+{ "status": "start", "text": "Hello, welcome to LiveTalking" }
+{ "status": "end",   "text": "Hello, welcome to LiveTalking" }
 ```
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `status` | string | `start`: 该句开始播报；`end`: 该句播报结束 |
-| `text` | string | 播报文本（可据此显示字幕） |
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | string | `start`: sentence playback started; `end`: sentence playback finished |
+| `text` | string | Spoken text (can be used to display subtitles) |
 
-> 每个句子会推送 `start` / `end` 两条消息，展示字幕时只取 `start` 可以避免重复。
-> 消息中也可能携带 TTS 透传的 `tts` 字段；若后续接入语音识别，用户侧文本会带 `from: "user"`。
+> Each sentence emits both `start` and `end` messages; use only `start` when displaying subtitles to avoid duplicates.
+> Messages may also include a pass-through `tts` field; if speech recognition is connected, user-side text will include `from: "user"`.
 
-**客户端→服务器消息**:
+**Client -> Server Messages**:
 
-| 消息 | 说明 |
-|------|------|
-| `ping` | 心跳，服务端回复 `pong`（原样带回 `ping` 后的内容） |
+| Message | Description |
+|---------|-------------|
+| `ping` | Heartbeat; the server replies with `pong` (echoing any payload after `ping`) |
 
-**生命周期**: data channel 关闭时，服务端会取消推送协程并从消息队列列表中移除，不会泄漏。多个通道互不影响。
+**Lifecycle**: When the data channel closes, the server cancels the push coroutine and removes the queue from the list without leaking resources. Multiple channels do not interfere with each other.
 
-`web/index.html` 与 `web/index-en.html` 已内置该逻辑，连接成功后即可在页面「字幕 (DataChannel)」区域滚动显示字幕。
+`web/index.html` and `web/index-en.html` already include this logic — once connected, subtitles scroll automatically in the "Subtitles (DataChannel)" area on the page.

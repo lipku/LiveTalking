@@ -153,25 +153,25 @@ class OmniTTS(BaseTTS):
         except Exception:
             logger.exception("OmniTTS synthesize error")
 
-    # ========================== 流式音频处理 ==========================
+    # ========================== Streaming Audio Processing ==========================
     
     def stream_tts(self, audio_stream, msg: tuple[str, dict]):
         """
-        将音频字节流按 20ms chunk 推送给父级 avatar。
-        自动检测 WAV/PCM 格式：首个 chunk 若为 WAV 则用 soundfile 解码，
-        否则按 int16 PCM 处理。若输出采样率与项目标准 16kHz 不同则重采样。
+        Push audio byte stream to parent avatar in 20ms chunks.
+        Auto-detects WAV/PCM format: if the first chunk is WAV, decode via soundfile;
+        otherwise treat as int16 PCM. Resamples to project-standard 16kHz if needed.
         """
         text, textevent = msg
         first = True
         last_stream = np.array([], dtype=np.float32)
-        wav_sr = None  # WAV 文件中的实际采样率
+        wav_sr = None  # Actual sample rate from WAV file header
 
         for chunk in audio_stream:
             if chunk is None or len(chunk) == 0:
                 continue
 
             if first and len(chunk) >= 4 and chunk[:4] == b'RIFF':
-                # WAV 格式（含文件头），用 soundfile 解码
+                # WAV format (with header), decode using soundfile
                 with io.BytesIO(chunk) as buf:
                     stream, wav_sr = sf.read(buf, dtype='float32', always_2d=False)
                 if stream.ndim > 1:
@@ -179,22 +179,22 @@ class OmniTTS(BaseTTS):
                 logger.info(f"OmniTTS: WAV decoded, sr={wav_sr}, "
                             f"frames={len(stream)}")
             else:
-                # 裸 PCM: int16 → float32
+                # Raw PCM: int16 -> float32
                 stream = (np.frombuffer(chunk, dtype=np.int16)
                             .astype(np.float32) / 32768.0)
 
-            # 确定源采样率并重采样到 16kHz
+            # Determine source sample rate and resample to 16kHz
             actual_sr = wav_sr or self.src_sr
             if actual_sr != self.sample_rate and stream.shape[0] > 0:
                 stream = resampy.resample(
                     x=stream, sr_orig=actual_sr, sr_new=self.sample_rate
                 )
 
-            # 拼接上次剩余
+            # Prepend leftover samples from previous chunk
             if last_stream.shape[0] > 0:
                 stream = np.concatenate([last_stream, stream])
 
-            # 按 self.chunk (320 samples = 20ms @16kHz) 分块推送
+            # Push in chunks of self.chunk (320 samples = 20ms @16kHz)
             total = stream.shape[0]
             idx = 0
             while total - idx >= self.chunk and self.state == State.RUNNING:
@@ -208,7 +208,7 @@ class OmniTTS(BaseTTS):
                 )
                 idx += self.chunk
 
-            # 不足一 chunk 的留到下次
+            # Save partial chunk remainder for next iteration
             last_stream = stream[idx:]
 
         # ── send end-of-stream marker ──

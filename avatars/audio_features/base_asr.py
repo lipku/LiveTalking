@@ -56,7 +56,7 @@ class BaseASR:
     #return frame:audio pcm; type: 0-normal speak, 1-silence; eventpoint:custom event sync with audio
     def get_audio_frame(self)->AudioFrameData:        
         try:
-            if self.parent and self.parent.custom_audiotype>1: #播放自定义音频,优先播放完自定义动作,可以通过interrupt打断动作播放
+            if self.parent and self.parent.custom_audiotype>1: # Play custom audio, prioritizing finishing custom action; can be interrupted via interrupt
                 frame = self.parent.get_custom_audio_stream(self.parent.custom_audiotype)
                 type = self.parent.custom_audiotype
                 return AudioFrameData(data=frame, type=type, userdata={})
@@ -87,7 +87,7 @@ class BaseASR:
     def get_next_feat(self,block,timeout):        
         return self.feat_queue.get(block,timeout)
 
-    #分割音频特征，子类调用
+    # Slice audio features, called by subclasses
     def _get_sliced_feature(self, feature_array, 
                         vid_idx,  
                         audio_feat_win,  
@@ -95,9 +95,9 @@ class BaseASR:
         """
         Get sliced features based on a given index
         :param feature_array: 
-        :param vid_idx: 视频帧在一个batch内编号
-        :param audio_feat_win: 音频特征窗口大小，通常为 [左侧窗口大小, 右侧窗口大小]，单位为视频帧数
-        :param feature_idx_multiplier: 用于将视频帧索引转换为特征索引的乘数，通常为 (特征提取的宽度 / 视频帧率)
+        :param vid_idx: Video frame index within a batch
+        :param audio_feat_win: Audio feature window size, usually [left window size, right window size], in video frames
+        :param feature_idx_multiplier: Multiplier converting video frame index to feature index, usually (feature extraction width / video FPS)
         :return: 
         """
         length = feature_array.shape[0] #len(feature_array)
@@ -132,14 +132,14 @@ class BaseASR:
         # selected_feature = selected_feature.reshape(-1, 256)# 20*256
         return np.asarray(selected_feature),selected_idx
 
-    #参数定义 
+    # Parameter definitions 
     def _feature2chunks(self,feature_array,batch_size,audio_feat_win=[8,8],start=0,feature_idx_multiplier=1.0):
         """
         :param feature_array: 
-        :param batch_size: batch大小
-        :param audio_feat_win: 音频特征窗口大小，通常为 [左侧窗口大小, 右侧窗口大小]，单位为视频帧数
-        :param start: 起始帧索引，通常为 stride_left_size/2
-        :param feature_idx_multiplier: 用于将视频帧索引转换为特征索引的乘数，通常为 (特征提取的宽度 / 视频帧率)
+        :param batch_size: Batch size
+        :param audio_feat_win: Audio feature window size, usually [left window size, right window size], in video frames
+        :param start: Starting frame index, usually stride_left_size/2
+        :param feature_idx_multiplier: Multiplier converting video frame index to feature index, usually (feature extraction width / video FPS)
         :return: 
         """
         feature_chunks = []

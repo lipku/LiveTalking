@@ -74,7 +74,7 @@ class TaskManager:
             return sorted([task.to_dict() for task in self.tasks.values()], key=lambda x: x['start_time'], reverse=True)
 
     def _sync_avatar_status(self, avatar_id, status):
-        """把任务状态回写到形象元数据；形象记录不存在时忽略。"""
+        """Write task status back to avatar metadata; ignore if avatar record does not exist."""
         try:
             from server import admin_db
             admin_db.update_avatar_status(avatar_id, status)
@@ -82,7 +82,7 @@ class TaskManager:
             logger.warning(f"Failed to sync avatar status {avatar_id}={status}: {e}")
 
     def _create_thumbnail(self, avatar_id, save_path):
-        """从生成结果的首帧生成 thumbnail.jpg，供形象管理页展示。"""
+        """Generate thumbnail.jpg from the first output frame for display on the avatar management page."""
         avatar_path = os.path.join(save_path, avatar_id)
         thumbnail_path = os.path.join(avatar_path, "thumbnail.jpg")
         source_candidates = [
@@ -153,7 +153,7 @@ class TaskManager:
             else:
                 raise ValueError(f"Unsupported model type: {task.model_type}")
 
-            # 缩略图失败不影响形象生成结果
+            # Thumbnail generation failure does not affect avatar generation result
             try:
                 self._create_thumbnail(task.avatar_id, task.params.get('save_path', './data/avatars'))
             except Exception as e:

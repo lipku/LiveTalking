@@ -12,41 +12,41 @@ from utils.logger import logger
 from .base_tts import BaseTTS, State
 from registry import register
 
-# 火山引擎豆包语音合成 - HTTP Chunked 单向流式合成接口
-# 参考: https://docs.volcengine.com/docs/6561/2528925
+# Volcengine Doubao TTS - HTTP Chunked unidirectional streaming synthesis API
+# Reference: https://docs.volcengine.com/docs/6561/2528925
 URL = "https://openspeech.bytedance.com/api/v3/tts/unidirectional"
-END_CODE = 20000000  # 服务端流式结束标记
+END_CODE = 20000000  # Server-side end-of-stream marker
 
 
 @register("tts", "doubao")
 class DoubaoTTS(BaseTTS):
-    """豆包语音合成 (火山引擎) — 基于 HTTP Chunked 协议的单向流式合成。
+    """Doubao TTS (Volcengine) — unidirectional streaming synthesis over HTTP Chunked protocol.
 
-    一次性输入文本，流式返回音频，支持中、英、日、西等多语种及多种方言口音。
+    Accepts text in one shot and streams audio back; supports multiple languages and dialects.
 
-    需要设置环境变量 DOUBAO_API_KEY (火山引擎控制台 > API Key 管理)。
-    REF_FILE 用作音色ID (speaker)，例如 zh_female_vv_uranus_bigtts。
+    Requires environment variable DOUBAO_API_KEY (Volcengine Console > API Key Management).
+    REF_FILE is used as the speaker ID, e.g., zh_female_vv_uranus_bigtts.
     """
 
     def __init__(self, opt, parent):
         super().__init__(opt, parent)
 
-        # API Key 从控制台 > API Key 管理 获取
+        # Obtain API Key from Console > API Key Management
         self.api_key = os.getenv("DOUBAO_API_KEY")
-        # X-Api-Resource-Id: seed-tts-2.0 (大模型2.0音色) / seed-icl-2.0 (声音复刻音色)
+        # X-Api-Resource-Id: seed-tts-2.0 (LLM 2.0 voices) / seed-icl-2.0 (voice cloning)
         self.resource_id = getattr(opt, "doubao_resource_id", "seed-tts-2.0")
-        # 音色ID, 复用 REF_FILE 参数
+        # Speaker ID, reusing REF_FILE parameter
         self.voice = opt.REF_FILE or "zh_female_vv_uranus_bigtts" 
 
-        # 音频参数: format 支持 mp3 / pcm / ogg_opus / wav, 流式推荐 pcm
+        # Audio params: format supports mp3 / pcm / ogg_opus / wav; pcm recommended for streaming
         self.audio_format = getattr(opt, "doubao_audio_format", "pcm")
         self.src_sr = int(getattr(opt, "doubao_sample_rate", self.sample_rate))
 
-        # 复用连接 (Connection: keep-alive)
+        # Reuse HTTP connection (Connection: keep-alive)
         self.session = requests.Session()
 
         if not self.api_key:
-            logger.warning("DoubaoTTS: DOUBAO_API_KEY 未设置，请设置环境变量")
+            logger.warning("DoubaoTTS: DOUBAO_API_KEY is not set, please set the environment variable")
 
         logger.info(
             f"DoubaoTTS init: resource_id={self.resource_id}, voice={self.voice}, "
@@ -56,7 +56,7 @@ class DoubaoTTS(BaseTTS):
     def txt_to_audio(self, msg: tuple[str, dict]):
         text, textevent = msg
 
-        # 每条消息可覆盖音色 / 模型版本
+        # Per-message speaker / model version override
         tts_cfg = textevent.get("tts", {})
         speaker = tts_cfg.get("ref_file", self.voice)
         resource_id = tts_cfg.get("resource_id", self.resource_id)
@@ -66,10 +66,10 @@ class DoubaoTTS(BaseTTS):
             msg,
         )
 
-    # ── API 调用 ──────────────────────────────────────────────
+    # ── API Call ──────────────────────────────────────────────
 
     def _synthesize(self, text: str, speaker: str, resource_id: str) -> Iterator[bytes]:
-        """调用单向流式接口，逐段 yield 解码后的音频字节。"""
+        """Call unidirectional streaming API and yield decoded audio bytes chunk by chunk."""
         headers = {
             "X-Api-Key": self.api_key,
             "X-Api-Resource-Id": resource_id,
@@ -108,7 +108,7 @@ class DoubaoTTS(BaseTTS):
                     try:
                         data = json.loads(line)
                     except json.JSONDecodeError:
-                        logger.error("DoubaoTTS 无法解析响应行: %s", line)
+                        logger.error("DoubaoTTS failed to parse response line: %s", line)
                         continue
 
                     code = data.get("code", 0)
@@ -133,7 +133,7 @@ class DoubaoTTS(BaseTTS):
         except Exception:
             logger.exception("DoubaoTTS synthesize error")
 
-    # ── stream → frames (同 omnitts / fish 模式) ──────────────
+    # ── stream -> frames (same pattern as omnitts / fish) ─────
 
     def stream_tts(self, audio_stream: Iterator[bytes], msg: tuple[str, dict]):
         text, textevent = msg
@@ -147,13 +147,13 @@ class DoubaoTTS(BaseTTS):
             # Raw PCM 16-bit → float32
             stream = np.frombuffer(chunk, dtype=np.int16).astype(np.float32) / 32767
 
-            # 采样率不一致时重采样到 16kHz
+            # Resample to 16kHz when sample rates do not match
             if self.src_sr != self.sample_rate:
                 stream = resampy.resample(
                     x=stream, sr_orig=self.src_sr, sr_new=self.sample_rate
                 )
 
-            # 拼接上次剩余
+            # Prepend leftover samples from previous chunk
             if last_stream.shape[0] > 0:
                 stream = np.concatenate([last_stream, stream])
 
@@ -170,9 +170,9 @@ class DoubaoTTS(BaseTTS):
                 )
                 idx += self.chunk
 
-            last_stream = stream[idx:]  # 不足一 chunk 的留到下次
+            last_stream = stream[idx:]  # Save partial chunk remainder for next iteration
 
-        # ── 发送结束标记 ──
+        # ── Send end marker ──
         eventpoint = {"status": "end", "text": text}
         eventpoint.update(**textevent)
         self.parent.put_audio_frame(

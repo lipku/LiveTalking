@@ -1,35 +1,35 @@
-# Avatar 生成接口 API 文档
+# Avatar Generation API Documentation
 
-基础路径：`http://<host>:<listenport>`
+Base URL: `http://<host>:<listenport>`
 
 ---
 
-## 1. 创建 Avatar 生成任务
+## 1. Create Avatar Generation Task
 
 ```
 POST /api/avatar/task
 ```
 
-**Content-Type**: `application/json` 或 `multipart/form-data`（上传文件时）
+**Content-Type**: `application/json` or `multipart/form-data` (when uploading a file)
 
-| 参数 | 必填 | 类型 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `model` | 是 | string | — | 模型类型：`wav2lip` / `musetalk`（可生成） |
-| `avatar_id` | 是 | string | — | Avatar 唯一标识符 |
-| `video_file` | 否 | file | — | 上传的视频文件（multipart），保存到 `./data/tmp/` |
-| `video_path` | 条件 | string | — | 视频文件本地路径（未上传 `video_file` 时必填） |
-| `img_size` | 否 | int | 256 | 输出图像尺寸 |
-| `nosmooth` | 否 | bool | false | 禁用人脸检测平滑 |
-| `bbox_shift` | 否 | int | 0 | 人脸框偏移（musetalk） |
-| `extra_margin` | 否 | int | 10 | 人脸裁剪额外边距（musetalk） |
-| `pads` | 否 | string | "0 10 0 0" | 填充：上 下 左 右（空格分隔） |
-| `parsing_mode` | 否 | string | "jaw" | 人脸解析模式（musetalk） |
-| `version` | 否 | string | "v15" | MuseTalk 版本：`v1` / `v15` |
-| `face_det_batch_size` | 否 | int | 16 | 人脸检测批大小（wav2lip） |
-| `task_id` | 否 | string | 自动UUID | 自定义任务ID |
-| `notifyurl` | 否 | string | — | 回调URL，任务状态变更时POST通知 |
+| Parameter | Required | Type | Default | Description |
+|-----------|----------|------|---------|-------------|
+| `model` | Yes | string | — | Model type: `wav2lip` / `musetalk` (generatable) |
+| `avatar_id` | Yes | string | — | Unique avatar identifier |
+| `video_file` | No | file | — | Uploaded video file (multipart), saved to `./data/tmp/` |
+| `video_path` | Conditional | string | — | Local path to video file (required if `video_file` is not uploaded) |
+| `img_size` | No | int | 256 | Output image size |
+| `nosmooth` | No | bool | false | Disable face detection smoothing |
+| `bbox_shift` | No | int | 0 | Bounding box shift (`musetalk`) |
+| `extra_margin` | No | int | 10 | Extra margin for face cropping (`musetalk`) |
+| `pads` | No | string | "0 10 0 0" | Padding: top bottom left right (space-separated) |
+| `parsing_mode` | No | string | "jaw" | Face parsing mode (`musetalk`) |
+| `version` | No | string | "v15" | MuseTalk version: `v1` / `v15` |
+| `face_det_batch_size` | No | int | 16 | Face detection batch size (`wav2lip`) |
+| `task_id` | No | string | Auto UUID | Custom task ID |
+| `notifyurl` | No | string | — | Callback URL for POST notifications on task status changes |
 
-**响应**:
+**Response**:
 
 ```json
 {
@@ -43,15 +43,15 @@ POST /api/avatar/task
 
 ---
 
-## 2. 查询任务状态
+## 2. Query Task Status
 
 ```
 GET /api/avatar/task/{task_id}
 ```
 
-**路径参数**: `task_id` — 创建任务时返回的ID
+**Path Parameter**: `task_id` — Task ID returned when creating the task
 
-**响应**:
+**Response**:
 
 ```json
 {
@@ -72,19 +72,19 @@ GET /api/avatar/task/{task_id}
 }
 ```
 
-`status` 取值：`pending` → `running` → `completed` / `failed`
+`status` values: `pending` -> `running` -> `completed` / `failed`
 
-`progress`：0-100 整数
+`progress`: integer from `0` to `100`
 
 ---
 
-## 3. 列出所有任务
+## 3. List All Tasks
 
 ```
 GET /api/avatar/tasks
 ```
 
-**响应**:
+**Response**:
 
 ```json
 {
@@ -99,48 +99,48 @@ GET /api/avatar/tasks
 }
 ```
 
-按 `start_time` 降序排列。
+Sorted by `start_time` in descending order.
 
 ---
 
-## 4. 删除任务
+## 4. Delete Task
 
 ```
 DELETE /api/avatar/task/{task_id}
 ```
 
-**路径参数**: `task_id`
+**Path Parameter**: `task_id`
 
-**响应**:
+**Response**:
 
 ```json
-// 成功
+// Success
 { "code": 0, "msg": "ok", "data": { "msg": "Task deleted" } }
 
-// 失败 - 任务不存在
+// Failure - task not found
 { "code": -1, "msg": "Task not found" }
 
-// 失败 - 任务不可删除
+// Failure - task cannot be deleted
 { "code": -1, "msg": "Task is in running state, cannot delete" }
 ```
 
-仅 `pending` 状态的任务可删除。
+Only tasks in the `pending` state can be deleted.
 
 ---
 
-# 形象管理接口
+# Avatar Management API
 
-形象元数据保存在 SQLite 数据库 `data/admin.db` 的 `avatars` 表；形象的文件数据（`full_imgs/` 等）由生成任务产出。`POST /api/avatar` 会在一个请求里同时写入元数据并触发生成任务（等价于内部调用 `POST /api/avatar/task`）；生成状态由任务线程自动回写，前端只需轮询 `GET /api/avatar/task/{task_id}` 显示进度。
+Avatar metadata is stored in the `avatars` table of the SQLite database `data/admin.db`; avatar asset files (`full_imgs/`, etc.) are produced by generation tasks. `POST /api/avatar` writes the metadata and triggers a generation task in a single request (internally equivalent to calling `POST /api/avatar/task`). The generation status is automatically updated by the task thread, so the frontend only needs to poll `GET /api/avatar/task/{task_id}` to display progress.
 
-> `GET /api/avatar` 可扫描 `data/avatars/` 目录：已存在但没有元数据记录的形象会自动补登记（`status: "completed"`；若对应生成任务仍在进行则按任务状态登记）。该逻辑由 `_sync_avatars_from_disk()` 提供，当前默认未启用。
+> `GET /api/avatar` can scan `data/avatars/` to automatically register existing avatars that do not yet have metadata records (`status: "completed"`, or the active task's status if a generation task is still in progress). This logic is provided by `_sync_avatars_from_disk()` and is currently disabled by default.
 
-## 5. 列出形象
+## 5. List Avatars
 
 ```
 GET /api/avatar
 ```
 
-**响应**:
+**Response**:
 
 ```json
 {
@@ -150,7 +150,7 @@ GET /api/avatar
     "avatars": [
       {
         "avatar_id": "my_avatar_001",
-        "name": "我的数字人",
+        "name": "My Digital Human",
         "description": "",
         "model_type": "wav2lip",
         "status": "completed",
@@ -163,62 +163,62 @@ GET /api/avatar
 }
 ```
 
-按 `created_at` 降序。`status` 取值：`pending` / `running` / `completed` / `failed` / `''`，由生成任务线程自动回写。
+Sorted by `created_at` in descending order. `status` values: `pending` / `running` / `completed` / `failed` / `''`, automatically updated by the generation task thread.
 
-`thumbnail` 为该形象的缩略图接口完整地址（可直接用于 `<img src>`），按当前请求的 scheme/host 拼接；`data/avatars/<avatar_id>/` 下既没有 `thumbnail.jpg` 也没有首帧时为空白字符串。前端不再需要自己拼缩略图地址。
+`thumbnail` is the full URL to the avatar's thumbnail endpoint (can be used directly in `<img src>`), built from the current request's scheme and host; it is an empty string if neither `thumbnail.jpg` nor the first frame exists under `data/avatars/<avatar_id>/`. The frontend does not need to construct the thumbnail URL manually.
 
 ---
 
-## 6. 新增形象（同时触发生成任务）
+## 6. Create Avatar (and Trigger Generation Task)
 
 ```
 POST /api/avatar
 ```
 
-**Content-Type**: `multipart/form-data`（上传视频）或 `application/json`（仅元数据）
+**Content-Type**: `multipart/form-data` (uploading a video) or `application/json` (metadata only)
 
-| 参数 | 必填 | 类型 | 说明 |
-|------|------|------|------|
-| `avatar_id` | 是 | string | Avatar 唯一标识符（主键） |
-| `name` | 否 | string | 显示名称 |
-| `description` | 否 | string | 描述 |
-| `model` / `model_type` | 带视频时必填 | string | 模型类型：`wav2lip` / `musetalk` |
-| `video_file` | 带视频时必填 | file | 形象视频（multipart 上传） |
-| `video_path` | 否 | string | 视频本地路径（JSON 模式替代 `video_file`） |
-| 其余任务参数 | 否 | - | 同「创建 Avatar 生成任务」（`img_size`、`pads`、`nosmooth`、`bbox_shift` 等） |
+| Parameter | Required | Type | Description |
+|-----------|----------|------|-------------|
+| `avatar_id` | Yes | string | Unique avatar identifier (primary key) |
+| `name` | No | string | Display name |
+| `description` | No | string | Description |
+| `model` / `model_type` | Required with video | string | Model type: `wav2lip` / `musetalk` |
+| `video_file` | Required with video | file | Avatar video (multipart upload) |
+| `video_path` | No | string | Local video path (replaces `video_file` in JSON mode) |
+| Other task parameters | No | - | Same as "Create Avatar Generation Task" (`img_size`, `pads`, `nosmooth`, `bbox_shift`, etc.) |
 
-带视频时：先以 `pending` 状态写入元数据，再启动生成任务；不带视频时只写入/更新元数据。
+When a video is provided, metadata is first saved with status `pending` and the generation task is started; without a video, only the metadata is inserted or updated.
 
-**响应**:
+**Response**:
 
 ```json
-// 带视频：返回任务 id
+// With video: returns task_id
 { "code": 0, "msg": "ok", "data": { "avatar_id": "my_avatar_001", "task_id": "b5f..." } }
 
-// 仅元数据：task_id 为 null
+// Metadata only: task_id is null
 { "code": 0, "msg": "ok", "data": { "avatar_id": "my_avatar_001", "task_id": null } }
 
-// 失败 - avatar_id 为空
+// Failure - missing avatar_id
 { "code": -1, "msg": "avatar_id is required" }
 ```
 
-`avatar_id` 已存在时执行更新（upsert），未传入的字段保留原值。
+If `avatar_id` already exists, an upsert is performed and omitted fields retain their existing values.
 
 ---
 
-## 7. 更新形象
+## 7. Update Avatar
 
 ```
 PUT /api/avatar/{avatar_id}
 ```
 
-**路径参数**: `avatar_id`
+**Path Parameter**: `avatar_id`
 
 **Content-Type**: `application/json`
 
-仅支持修改 `name` 与 `description`（全部可选，未传的字段保留原值）。`model_type` 与 `status` 不接受修改；生成状态由任务线程根据任务结果自动回写。
+Only `name` and `description` can be updated (both optional; omitted fields retain their existing values). `model_type` and `status` cannot be modified manually; generation status is written back automatically by the task thread.
 
-**响应**:
+**Response**:
 
 ```json
 { "code": 0, "msg": "ok", "data": { "avatar_id": "my_avatar_001" } }
@@ -226,65 +226,65 @@ PUT /api/avatar/{avatar_id}
 
 ---
 
-## 8. 获取形象缩略图
+## 8. Get Avatar Thumbnail
 
 ```
 GET /api/avatar/{avatar_id}/thumbnail
 ```
 
-**路径参数**: `avatar_id`
+**Path Parameter**: `avatar_id`
 
-**响应**:
+**Response**:
 
-- 成功：返回图片二进制（优先 `data/avatars/<avatar_id>/thumbnail.jpg`，不存在时回退 `full_imgs/00000000.png`，`Cache-Control: no-store`）
-- 失败：`{ "code": -1, "msg": "Thumbnail not found" }`（HTTP 404）
-- 失败：`{ "code": -1, "msg": "Invalid avatar_id" }`（路径穿越防护）
+- Success: Returns image binary (prefers `data/avatars/<avatar_id>/thumbnail.jpg`, falls back to `full_imgs/00000000.png`, with `Cache-Control: no-store`)
+- Failure: `{ "code": -1, "msg": "Thumbnail not found" }` (HTTP 404)
+- Failure: `{ "code": -1, "msg": "Invalid avatar_id" }` (path traversal protection)
 
-此接口地址即 `GET /api/avatar` 返回的 `thumbnail` 字段，前端直接使用该地址即可。
+This endpoint URL matches the `thumbnail` field returned by `GET /api/avatar`, so the frontend can use it directly.
 
 ---
 
-## 9. 删除形象
+## 9. Delete Avatar
 
 ```
 DELETE /api/avatar/{avatar_id}
 ```
 
-**路径参数**: `avatar_id`
+**Path Parameter**: `avatar_id`
 
-**响应**:
+**Response**:
 
 ```json
-// 成功
+// Success
 { "code": 0, "msg": "ok", "data": { "msg": "Avatar my_avatar_001 deleted" } }
 
-// 失败 - 无效的 avatar_id
+// Failure - invalid avatar_id
 { "code": -1, "msg": "Invalid avatar_id" }
 ```
 
-同时删除数据库记录与 `data/avatars/<avatar_id>/` 目录（目录不存在时忽略），操作不可逆。
+Deletes both the database record and the `data/avatars/<avatar_id>/` directory (ignored if the directory does not exist). This operation is irreversible.
 
 ---
 
-## 使用方式
+## Usage
 
-形象管理页（`web/avatars.html` / `web/avatars-en.html`）的「使用」按钮会打开：
+Clicking the "Use" button on the avatar management page (`web/avatars.html` / `web/avatars-en.html`) opens:
 
 ```
 /index.html?avatar=<avatar_id>
 ```
 
-主页面读取 `avatar` 参数后预填「Avatar ID」，连接时随 `/offer` 的 body 一起发送；服务端据此加载 `data/avatars/<avatar_id>`（模型仍使用启动参数 `--model`）。
+The main page reads the `avatar` query parameter and pre-fills the "Avatar ID" field, sending it in the `/offer` request body when connecting. The server then loads `data/avatars/<avatar_id>` (the model still uses the startup `--model` argument).
 
 ---
 
-## 模型与参数对应关系
+## Model-Specific Parameters
 
-| model | 专有参数 | 生成模块 |
-|-------|----------|----------|
+| model | Specific Parameters | Generation Module |
+|-------|---------------------|-------------------|
 | `wav2lip` | `face_det_batch_size`, `pads`, `nosmooth`, `img_size` | `avatars/wav2lip/genavatar.py` |
 | `musetalk` | `bbox_shift`, `extra_margin`, `parsing_mode`, `version` | `avatars/musetalk/genavatar.py` |
 
-## 生成输出
+## Generation Output
 
-Avatar 数据保存在 `data/avatars/<avatar_id>/` 目录下，包含：`full_imgs/`、`face_imgs/`、`coords.pkl` 及模型特定文件；生成完成后会自动用首帧写入 `thumbnail.jpg`（供形象管理页展示，失败只记录告警，不影响任务状态）。生成完成后可直接通过 `--avatar_id <avatar_id>` 启动服务。
+Avatar data is saved under `data/avatars/<avatar_id>/`, containing `full_imgs/`, `face_imgs/`, `coords.pkl`, and model-specific files. Upon completion, the first frame is automatically written to `thumbnail.jpg` (for display on the avatar management page; failures only log a warning and do not affect task status). Once generated, the server can be started directly with `--avatar_id <avatar_id>`.

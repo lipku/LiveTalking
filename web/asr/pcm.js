@@ -1,17 +1,17 @@
 /*
-pcm编码器+编码引擎
+PCM encoder + encoding engine
 https://github.com/xiangyuecn/Recorder
 
-编码原理：本编码器输出的pcm格式数据其实就是Recorder中的buffers原始数据（经过了重新采样），16位时为LE小端模式（Little Endian），并未经过任何编码处理
+Encoding principle: The PCM data output by this encoder is simply the raw resampled buffers from Recorder, in 16-bit Little Endian format, with no actual compression/encoding applied.
 
-编码的代码和wav.js区别不大，pcm加上一个44字节wav头即成wav文件；所以要播放pcm就很简单了，直接转成wav文件来播放，已提供转换函数 Recorder.pcm2wav
+The encoding code is nearly identical to wav.js: prepending a 44-byte WAV header to PCM produces a WAV file. To play PCM easily, convert it to WAV using the provided Recorder.pcm2wav helper.
 */
 (function(){
 "use strict";
 
 Recorder.prototype.enc_pcm={
 	stable:true
-	,testmsg:"pcm为未封装的原始音频数据，pcm数据文件无法直接播放；支持位数8位、16位（填在比特率里面），采样率取值无限制"
+	,testmsg:"PCM is unencapsulated raw audio data and cannot be played directly; supports 8-bit and 16-bit (set via bitRate) with unlimited sample rates"
 };
 Recorder.prototype.pcm=function(res,True,False){
 		var This=this,set=This.set
@@ -22,10 +22,10 @@ Recorder.prototype.pcm=function(res,True,False){
 		var data=new DataView(buffer);
 		var offset=0;
 		
-		// 写入采样数据
+		// Write sample data
 		if(bitRate==8) {
 			for(var i=0;i<size;i++,offset++) {
-				//16转8据说是雷霄骅的 https://blog.csdn.net/sevennight1989/article/details/85376149 细节比blqw的按比例的算法清晰点，虽然都有明显杂音
+				// 16-bit to 8-bit conversion (from Lei Xiaohua https://blog.csdn.net/sevennight1989/article/details/85376149): slightly clearer than blqw's proportional scaling, though both have noticeable noise
 				var val=(res[i]>>8)+128;
 				data.setInt8(offset,val,true);
 			};
@@ -43,26 +43,26 @@ Recorder.prototype.pcm=function(res,True,False){
 
 
 
-/**pcm直接转码成wav，可以直接用来播放；需同时引入wav.js
+/**Convert PCM directly to WAV for playback; requires wav.js to be loaded as well
 data: {
-		sampleRate:16000 pcm的采样率
-		bitRate:16 pcm的位数 取值：8 或 16
-		blob:blob对象
+		sampleRate:16000 PCM sample rate
+		bitRate:16 PCM bit depth: 8 or 16
+		blob: Blob object
 	}
-	data如果直接提供的blob将默认使用16位16khz的配置，仅用于测试
+	If a Blob is passed directly as data, defaults to 16-bit 16kHz (for testing only)
 True(wavBlob,duration)
 False(msg)
 **/
 Recorder.pcm2wav=function(data,True,False){
-	if(data.slice && data.type!=null){//Blob 测试用
+	if(data.slice && data.type!=null){// Blob for testing
 		data={blob:data};
 	};
 	var sampleRate=data.sampleRate||16000,bitRate=data.bitRate||16;
 	if(!data.sampleRate || !data.bitRate){
-		console.warn("pcm2wav必须提供sampleRate和bitRate");
+		console.warn("pcm2wav must provide sampleRate and bitRate");
 	};
 	if(!Recorder.prototype.wav){
-		False("pcm2wav必须先加载wav编码器wav.js");
+		False("pcm2wav requires the wav encoder (wav.js) to be loaded first");
 		return;
 	};
 	
@@ -70,7 +70,7 @@ Recorder.pcm2wav=function(data,True,False){
 	reader.onloadend=function(){
 		var pcm;
 		if(bitRate==8){
-			//8位转成16位
+			// Convert 8-bit to 16-bit
 			var u8arr=new Uint8Array(reader.result);
 			pcm=new Int16Array(u8arr.length);
 			for(var j=0;j<u8arr.length;j++){

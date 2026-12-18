@@ -1,5 +1,5 @@
 ###############################################################################
-#  音频处理工具函数
+#  Audio Processing Utility Functions
 ###############################################################################
 
 import io
@@ -7,7 +7,7 @@ import numpy as np
 
 
 def pcm_to_float32(pcm_bytes: bytes, sample_width: int = 2) -> np.ndarray:
-    """将 PCM bytes 转换为 float32 numpy 数组（范围 [-1.0, 1.0]）"""
+    """Convert PCM bytes to float32 numpy array (range [-1.0, 1.0])"""
     if sample_width == 2:
         data = np.frombuffer(pcm_bytes, dtype=np.int16)
         return data.astype(np.float32) / 32768.0
@@ -19,7 +19,7 @@ def pcm_to_float32(pcm_bytes: bytes, sample_width: int = 2) -> np.ndarray:
 
 
 def float32_to_pcm(audio: np.ndarray, sample_width: int = 2) -> bytes:
-    """将 float32 numpy 数组转换为 PCM bytes"""
+    """Convert float32 numpy array to PCM bytes"""
     if sample_width == 2:
         data = (audio * 32768.0).clip(-32768, 32767).astype(np.int16)
         return data.tobytes()
@@ -31,14 +31,14 @@ def float32_to_pcm(audio: np.ndarray, sample_width: int = 2) -> bytes:
 
 
 def resample_audio(audio: np.ndarray, from_rate: int, to_rate: int) -> np.ndarray:
-    """简单的音频重采样"""
+    """Simple audio resampling"""
     if from_rate == to_rate:
         return audio
     try:
         import resampy
         return resampy.resample(audio, from_rate, to_rate)
     except ImportError:
-        # 简单线性插值降级方案
+        # Simple linear interpolation fallback
         ratio = to_rate / from_rate
         n_samples = int(len(audio) * ratio)
         indices = np.linspace(0, len(audio) - 1, n_samples)

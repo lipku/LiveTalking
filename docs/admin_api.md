@@ -1,22 +1,22 @@
-# Admin 接口 API 文档
+# Admin API Documentation
 
-基础路径：`http://<host>:<listenport>`
+Base URL: `http://<host>:<listenport>`
 
-本文件包含全局配置与活跃会话查询；形象的增删改查见 [avatar_api.md](avatar_api.md) 的「形象管理接口」。
+This document covers global configuration and active session queries. For avatar CRUD operations, see the "Avatar Management API" section in [avatar_api.md](avatar_api.md).
 
 ---
 
-## 1. 获取全局配置
+## 1. Get Global Configuration
 
 ```
 GET /api/admin/config
 ```
 
-返回服务启动时的全局配置参数（来自 CLI 参数 / YAML 配置）。
+Returns the global configuration parameters loaded at server startup (from CLI arguments / YAML configuration).
 
-**请求参数**: 无
+**Request Parameters**: None
 
-**响应**:
+**Response**:
 
 ```json
 {
@@ -53,48 +53,48 @@ GET /api/admin/config
 }
 ```
 
-### 配置字段说明
+### Configuration Fields
 
-| 字段 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `config` | string | "config.yaml" | YAML 配置文件路径（空字符串表示不加载） |
-| `fps` | int | 25 | 视频帧率（必须为 25） |
-| `l` | int | 10 | 音频缓冲参数 |
-| `m` | int | 8 | 音频缓冲参数 |
-| `r` | int | 10 | 音频缓冲参数 |
-| `model` | string | "wav2lip" | Avatar 模型：musetalk / wav2lip / ultralight（启动时固定） |
-| `avatar_id` | string | "wav2lip256_avatar1" | 默认 Avatar 标识（`data/avatars` 下的目录名） |
-| `batch_size` | int | 16 | 推理批大小 |
-| `modelres` | int | 192 | 模型分辨率 |
-| `modelfile` | string | "" | 自定义模型文件路径 |
-| `customvideo_config` | string | "" | 自定义动作 JSON 文件路径 |
-| `tts` | string | "edgetts" | TTS 插件 |
-| `REF_FILE` | string | "zh-CN-YunxiaNeural" | TTS 参考文件或语音模型 ID |
-| `REF_TEXT` | string | null | TTS 参考文本 |
-| `TTS_SERVER` | string | "http://127.0.0.1:9880" | TTS 服务地址 |
-| `llm_provider` | string | "dashscope" | LLM 提供方：dashscope / orcarouter |
-| `llm_model` | string | "" | LLM 模型名，空则使用提供方默认值 |
-| `transport` | string | "webrtc" | 输出传输方式：rtcpush / webrtc / rtmp / virtualcam |
-| `stun` | string | "stun:stun.freeswitch.org:3478" | STUN 服务器地址，空字符串表示禁用 |
-| `push_url` | string | — | RTCPush 目标地址 |
-| `max_session` | int | 5 | 最大并发会话数 |
-| `listenport` | int | 8010 | HTTP 监听端口 |
-| `audio_output_device` | int | null | 音频输出设备索引（仅 virtualcam 使用，null 为系统默认） |
-| `customopt` | array | [] | 自定义动作配置（已解析） |
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `config` | string | "config.yaml" | YAML config file path (empty string skips loading) |
+| `fps` | int | 25 | Video frame rate (must be 25) |
+| `l` | int | 10 | Audio buffer parameter |
+| `m` | int | 8 | Audio buffer parameter |
+| `r` | int | 10 | Audio buffer parameter |
+| `model` | string | "wav2lip" | Avatar model: `musetalk` / `wav2lip` / `ultralight` (fixed at startup) |
+| `avatar_id` | string | "wav2lip256_avatar1" | Default avatar ID (directory name under `data/avatars`) |
+| `batch_size` | int | 16 | Inference batch size |
+| `modelres` | int | 192 | Model resolution |
+| `modelfile` | string | "" | Custom model file path |
+| `customvideo_config` | string | "" | Custom action JSON file path |
+| `tts` | string | "edgetts" | TTS plugin |
+| `REF_FILE` | string | "zh-CN-YunxiaNeural" | TTS reference audio file or voice model ID |
+| `REF_TEXT` | string | null | TTS reference text |
+| `TTS_SERVER` | string | "http://127.0.0.1:9880" | TTS server URL |
+| `llm_provider` | string | "dashscope" | LLM provider: `dashscope` / `orcarouter` |
+| `llm_model` | string | "" | LLM model name; empty uses the provider default |
+| `transport` | string | "webrtc" | Output transport mode: `rtcpush` / `webrtc` / `rtmp` / `virtualcam` |
+| `stun` | string | "stun:stun.freeswitch.org:3478" | STUN server URL; empty string disables STUN |
+| `push_url` | string | — | RTCPush target URL |
+| `max_session` | int | 5 | Maximum concurrent sessions |
+| `listenport` | int | 8010 | HTTP listen port |
+| `audio_output_device` | int | null | Audio output device index (`virtualcam` only; `null` for system default) |
+| `customopt` | array | [] | Custom action configuration (parsed) |
 
 ---
 
-## 2. 获取活跃会话列表
+## 2. List Active Sessions
 
 ```
 GET /api/admin/sessions
 ```
 
-返回当前所有活跃会话及其状态和配置。
+Returns all currently active sessions along with their status and configuration.
 
-**请求参数**: 无
+**Request Parameters**: None
 
-**响应**:
+**Response**:
 
 ```json
 {
@@ -118,19 +118,18 @@ GET /api/admin/sessions
 }
 ```
 
-### 会话字段说明
+### Session Fields
 
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `sessionid` | string | 会话唯一标识 |
-| `speaking` | bool | 当前是否正在说话 |
-| `recording` | bool | 当前是否正在录制 |
-| `model` | string | 会话使用的 Avatar 模型 |
-| `avatar_id` | string | 会话使用的 Avatar 标识 |
-| `REF_FILE` | string | TTS 参考文件/模型ID |
-| `transport` | string | 传输方式 |
-| `batch_size` | int | 推理批大小 |
-| `customopt` | array | 自定义动作配置 |
+| Field | Type | Description |
+|-------|------|-------------|
+| `sessionid` | string | Unique session identifier |
+| `speaking` | bool | Whether the avatar is currently speaking |
+| `recording` | bool | Whether the session is currently recording |
+| `model` | string | Avatar model used by the session |
+| `avatar_id` | string | Avatar ID used by the session |
+| `REF_FILE` | string | TTS reference file / voice model ID |
+| `transport` | string | Transport mode |
+| `batch_size` | int | Inference batch size |
+| `customopt` | array | Custom action configuration |
 
 ---
-
