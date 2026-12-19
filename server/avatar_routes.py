@@ -417,8 +417,17 @@ def _decode_audio_to_16k_mono(file_path):
         return None
 
 
-def _extract_action_video(video_path, out_img_dir, out_wav_path, target_size=None, keep_audio=False, max_seconds=15.0):
-    """Extract 25fps PNG frames (resized to avatar dimensions if available) and 16kHz mono WAV."""
+def _extract_action_video(
+    video_path,
+    out_img_dir,
+    out_wav_path,
+    target_size=None,
+    keep_audio=False,
+    max_seconds=15.0,
+    face_img_size=256,
+):
+    """Extract 25fps PNG frames (resized to avatar dimensions if available), 16kHz mono WAV,
+    and cropped face_imgs + coords.pkl so Wav2Lip can lip-sync directly on the action clip."""
     cap = cv2.VideoCapture(video_path)
     src_fps = cap.get(cv2.CAP_PROP_FPS) or _ACTION_TARGET_FPS
     frames = []
@@ -463,7 +472,20 @@ def _extract_action_video(video_path, out_img_dir, out_wav_path, target_size=Non
             audio_data[:copy_len] = extracted[:copy_len]
 
     sf.write(out_wav_path, audio_data, _ACTION_SAMPLE_RATE, subtype="PCM_16")
-    return n_target, round(n_samples / _ACTION_SAMPLE_RATE, 2)
+
+    # Pre-extract face_imgs + coords.pkl so Wav2Lip can speak while performing this action
+    lipsync_ready = False
+    try:
+        from avatars.wav2lip.genavatar import extract_faces_for_frames
+        face_count = extract_faces_for_frames(out_img_dir, img_size=face_img_size)
+        lipsync_ready = face_count == n_target
+        logger.info(
+            f"Extracted action faces for {out_img_dir}: {face_count}/{n_target} frames (lipsync_ready={lipsync_ready})"
+        )
+    except Exception as e:
+        logger.warning(f"Action face extraction skipped/failed for {out_img_dir}: {e}")
+
+    return n_target, round(n_samples / _ACTION_SAMPLE_RATE, 2), lipsync_ready
 
 
 async def list_avatar_actions(request):
@@ -523,7 +545,7 @@ async def create_avatar_action(request):
         voice_text = (params.get('voice_text') or '').strip()
         keep_audio = str(params.get('keep_audio', 'false')).lower() in ('true', '1', 'yes', 'on')
 
-        # Detect avatar target frame size so action frames match seamlessly
+        # Detect avatar target frame size & face crop size so action frames match seamlessly
         target_size = None
         first_avatar_frame = os.path.join(avatar_dir, 'full_imgs', '00000000.png')
         if os.path.isfile(first_avatar_frame):
@@ -531,14 +553,22 @@ async def create_avatar_action(request):
             if sample_img is not None:
                 target_size = (sample_img.shape[1], sample_img.shape[0])
 
+        face_img_size = 256
+        first_face_frame = os.path.join(avatar_dir, 'face_imgs', '00000000.png')
+        if os.path.isfile(first_face_frame):
+            sample_face = cv2.imread(first_face_frame)
+            if sample_face is not None:
+                face_img_size = sample_face.shape[0]
+
         actions_dir = os.path.join(avatar_dir, 'actions')
         tag_slug = raw_tag.lower()
         out_img_dir = os.path.join(actions_dir, tag_slug)
         out_wav_path = os.path.join(actions_dir, f"{tag_slug}.wav")
 
         loop = asyncio.get_event_loop()
-        n_frames, dur_sec = await loop.run_in_executor(
-            None, _extract_action_video, temp_video_path, out_img_dir, out_wav_path, target_size, keep_audio
+        n_frames, dur_sec, lipsync_ready = await loop.run_in_executor(
+            None, _extract_action_video, temp_video_path, out_img_dir, out_wav_path,
+            target_size, keep_audio, 15.0, face_img_size
         )
 
         # Store relative paths from workspace root when possible
@@ -563,7 +593,11 @@ async def create_avatar_action(request):
 
         record['frames'] = n_frames
         record['duration'] = dur_sec
-        logger.info(f"Custom action saved: avatar={avatar_id}, tag={raw_tag}, audiotype={record['audiotype']}, frames={n_frames}, voice_text={bool(voice_text)}")
+        record['lipsync_ready'] = lipsync_ready
+        logger.info(
+            f"Custom action saved: avatar={avatar_id}, tag={raw_tag}, audiotype={record['audiotype']}, "
+            f"frames={n_frames}, lipsync_ready={lipsync_ready}, voice_text={bool(voice_text)}"
+        )
         return json_ok(data={"action": record})
     except ValueError as e:
         return json_error(str(e), status=400)

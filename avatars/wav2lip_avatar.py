@@ -113,23 +113,24 @@ class LipReal(BaseAvatar):
         self.asr = MelASR(opt,self)
         self.asr.warm_up()
     
-    def inference_batch(self, index, audiofeat_batch):
-        # index here is the index for the current avatar
-        # Returns inference results for one batch, with batch size determined by self.batch_size
-        length = len(self.face_list_cycle)
-        img_batch = []
-        for i in range(self.batch_size):
-            idx = mirror_index(length, index + i)
-            face = self.face_list_cycle[idx]
-            img_batch.append(face)
-        img_batch, audiofeat_batch = np.asarray(img_batch), np.asarray(audiofeat_batch)
+    def supports_action_lipsync(self, audiotype: int) -> bool:
+        return (
+            audiotype > 1
+            and audiotype in self.custom_face_cycle
+            and audiotype in self.custom_coord_cycle
+            and audiotype in self.custom_img_cycle
+        )
+
+    def _run_wav2lip_batch(self, img_batch_list, audiofeat_batch):
+        img_batch = np.asarray(img_batch_list)
+        audiofeat_batch = np.asarray(audiofeat_batch)
 
         img_masked = img_batch.copy()
-        img_masked[:, face.shape[0]//2:] = 0
+        img_masked[:, img_batch.shape[1]//2:] = 0
 
         img_batch = np.concatenate((img_masked, img_batch), axis=3) / 255.
         audiofeat_batch = np.reshape(audiofeat_batch, [len(audiofeat_batch), audiofeat_batch.shape[1], audiofeat_batch.shape[2], 1])
-        
+
         img_batch = torch.FloatTensor(np.transpose(img_batch, (0, 3, 1, 2))).to(device)
         audiofeat_batch = torch.FloatTensor(np.transpose(audiofeat_batch, (0, 3, 1, 2))).to(device)
 
@@ -138,11 +139,47 @@ class LipReal(BaseAvatar):
         pred = pred.cpu().numpy().transpose(0, 2, 3, 1) * 255.
         return pred
 
-    def paste_back_frame(self,pred_frame,idx:int):
+    def inference_batch(self, index, audiofeat_batch):
+        # index here is the index for the current avatar
+        # Returns inference results for one batch, with batch size determined by self.batch_size
+        length = len(self.face_list_cycle)
+        img_batch = []
+        for i in range(self.batch_size):
+            idx = mirror_index(length, index + i)
+            img_batch.append(self.face_list_cycle[idx])
+        return self._run_wav2lip_batch(img_batch, audiofeat_batch)
+
+    def inference_batch_items(self, frame_refs, audiofeat_batch):
+        target_h, target_w = self.face_list_cycle[0].shape[:2]
+        img_batch = []
+        for atype, idx in frame_refs:
+            if atype > 1 and atype in self.custom_face_cycle:
+                face = self.custom_face_cycle[atype][idx]
+            else:
+                face = self.face_list_cycle[idx]
+            if face.shape[0] != target_h or face.shape[1] != target_w:
+                face = cv2.resize(face, (target_w, target_h))
+            img_batch.append(face)
+        return self._run_wav2lip_batch(img_batch, audiofeat_batch)
+
+    def paste_back_frame(self, pred_frame, idx: int):
         bbox = self.coord_list_cycle[idx]
         combine_frame = self.frame_list_cycle[idx].copy()
         y1, y2, x1, x2 = bbox
-        res_frame = cv2.resize(pred_frame.astype(np.uint8),(x2-x1,y2-y1))
+        res_frame = cv2.resize(pred_frame.astype(np.uint8), (x2 - x1, y2 - y1))
+        combine_frame[y1:y2, x1:x2] = res_frame
+        return combine_frame
+
+    def paste_back_frame_ref(self, pred_frame, frame_ref: tuple[int, int]):
+        atype, idx = frame_ref
+        if atype > 1 and atype in self.custom_coord_cycle and atype in self.custom_img_cycle:
+            bbox = self.custom_coord_cycle[atype][idx]
+            combine_frame = self.custom_img_cycle[atype][idx].copy()
+        else:
+            bbox = self.coord_list_cycle[idx]
+            combine_frame = self.frame_list_cycle[idx].copy()
+        y1, y2, x1, x2 = bbox
+        res_frame = cv2.resize(pred_frame.astype(np.uint8), (x2 - x1, y2 - y1))
         combine_frame[y1:y2, x1:x2] = res_frame
         return combine_frame
 

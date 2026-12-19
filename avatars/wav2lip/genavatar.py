@@ -138,8 +138,119 @@ def generate_avatar(video_path, avatar_id, save_path='./data/avatars', img_size=
         pickle.dump(coord_list, f)
 
     del detector
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     if progress_callback: progress_callback(100)
     print("Avatar generation completed!")
+
+
+def extract_faces_for_frames(
+    img_dir,
+    face_imgs_dir=None,
+    coords_path=None,
+    img_size=256,
+    pads=(0, 10, 0, 0),
+    nosmooth=False,
+    face_det_batch_size=4,
+):
+    """
+    Detect faces and save cropped face_imgs + coords.pkl for an existing folder
+    of numbered action frames (e.g. 0.png, 1.png, ...), enabling real-time Wav2Lip
+    lip-sync directly on custom action clips.
+
+    Returns:
+        int: number of processed frames (0 if no frames found or no face detected at all).
+    """
+    input_img_list = glob(os.path.join(img_dir, '*.[jpJP][pnPN]*[gG]'))
+    if not input_img_list:
+        return 0
+    input_img_list = sorted(
+        input_img_list,
+        key=lambda x: int(os.path.splitext(os.path.basename(x))[0]),
+    )
+    frames = [cv2.imread(p) for p in input_img_list]
+    frames = [f for f in frames if f is not None]
+    if not frames:
+        return 0
+
+    face_imgs_dir = face_imgs_dir or os.path.join(img_dir, 'face_imgs')
+    coords_path = coords_path or os.path.join(img_dir, 'coords.pkl')
+    osmakedirs([face_imgs_dir])
+
+    detector = face_detection.FaceAlignment(
+        face_detection.LandmarksType._2D,
+        flip_input=False,
+        device=device,
+    )
+    try:
+        batch_size = max(1, int(face_det_batch_size))
+        predictions = []
+        while True:
+            predictions = []
+            try:
+                for i in range(0, len(frames), batch_size):
+                    predictions.extend(
+                        detector.get_detections_for_batch(np.array(frames[i:i + batch_size]))
+                    )
+            except RuntimeError:
+                if batch_size == 1:
+                    raise RuntimeError('Image too big to run face detection on GPU.')
+                batch_size //= 2
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                continue
+            break
+    finally:
+        del detector
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    first_valid = next((r for r in predictions if r is not None), None)
+    if first_valid is None:
+        return 0
+
+    pady1, pady2, padx1, padx2 = pads
+    results = []
+    last_rect = first_valid
+    for rect, image in zip(predictions, frames):
+        if rect is None:
+            rect = last_rect
+        else:
+            last_rect = rect
+        y1 = max(0, int(rect[1]) - pady1)
+        y2 = min(image.shape[0], int(rect[3]) + pady2)
+        x1 = max(0, int(rect[0]) - padx1)
+        x2 = min(image.shape[1], int(rect[2]) + padx2)
+        if y2 <= y1 or x2 <= x1:
+            y1, y2, x1, x2 = 0, image.shape[0], 0, image.shape[1]
+        results.append([x1, y1, x2, y2])
+
+    boxes = np.array(results, dtype=np.float32)
+    if not nosmooth and len(boxes) >= 5:
+        boxes = get_smoothened_boxes(boxes, T=5)
+
+    # Clear any stale face frames before writing new ones
+    for old_f in glob(os.path.join(face_imgs_dir, '*.[jpJP][pnPN]*[gG]')):
+        try:
+            os.remove(old_f)
+        except OSError:
+            pass
+
+    coord_list = []
+    for idx, (rect, frame) in enumerate(zip(boxes, frames)):
+        y1 = max(0, int(rect[1]))
+        y2 = min(frame.shape[0], int(rect[3]))
+        x1 = max(0, int(rect[0]))
+        x2 = min(frame.shape[1], int(rect[2]))
+        face_frame = frame[y1:y2, x1:x2]
+        resized_crop_frame = cv2.resize(face_frame, (img_size, img_size))
+        cv2.imwrite(os.path.join(face_imgs_dir, f"{idx:08d}.png"), resized_crop_frame)
+        coord_list.append((y1, y2, x1, x2))
+
+    with open(coords_path, 'wb') as f:
+        pickle.dump(coord_list, f)
+
+    return len(coord_list)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Inference code to lip-sync videos in the wild using Wav2Lip models')

@@ -54,16 +54,23 @@ class BaseASR:
         self.queue.put(AudioFrameData(data=audio_chunk,type=0,userdata=datainfo))
 
     #return frame:audio pcm; type: 0-normal speak, 1-silence; eventpoint:custom event sync with audio
-    def get_audio_frame(self)->AudioFrameData:        
+    def get_audio_frame(self)->AudioFrameData:
         try:
-            if self.parent and self.parent.custom_audiotype>1: # Play custom audio, prioritizing finishing custom action; can be interrupted via interrupt
-                frame = self.parent.get_custom_audio_stream(self.parent.custom_audiotype)
-                type = self.parent.custom_audiotype
-                return AudioFrameData(data=frame, type=type, userdata={})
-            else:
-                frame = self.queue.get(block=True,timeout=0.01)
-                return frame
-            #print(f'[INFO] get frame {frame.shape}')
+            # Always prioritize live TTS audio so the avatar can speak while performing
+            # a custom action (speak-while-acting) instead of waiting for silent action audio.
+            if not self.queue.empty():
+                return self.queue.get_nowait()
+
+            if self.parent and self.parent.custom_audiotype > 1:
+                atype = self.parent.custom_audiotype
+                if self.parent.custom_audio_index.get(atype) is not None:
+                    frame = self.parent.get_custom_audio_stream(atype)
+                    return AudioFrameData(data=frame, type=atype, userdata={})
+                # Action has no audio file: emit silence tagged with action audiotype
+                return AudioFrameData(data=np.zeros(self.chunk, dtype=np.float32), type=atype, userdata={})
+
+            frame = self.queue.get(block=True, timeout=0.01)
+            return frame
         except queue.Empty:
             frame = np.zeros(self.chunk, dtype=np.float32)
             return AudioFrameData(data=frame, type=1, userdata={})

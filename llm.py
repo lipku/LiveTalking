@@ -197,7 +197,7 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
                                 audiotype = tag_map.get(tag)
                                 if audiotype is not None and hasattr(avatar_session, "set_custom_state"):
                                     logger.info(f"llm triggered action: [{tag}] -> audiotype={audiotype}")
-                                    avatar_session.set_custom_state(audiotype)
+                                    avatar_session.set_custom_state(audiotype, speak_voice_text=False)
                                 remainder = prefix_buf[m.end():]
                             else:
                                 remainder = prefix_buf

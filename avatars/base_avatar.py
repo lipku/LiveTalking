@@ -27,6 +27,7 @@ import os
 import time
 import cv2
 import glob
+import pickle
 import resampy
 import queue
 from queue import Queue
@@ -73,10 +74,13 @@ class BaseAvatar:
         self._record_audio_pipe = None
         self.width = self.height = 0
 
-        self.custom_audiotype = 0 # 0: normal, 1: sinlence, >1: custom audio
+        self.custom_audiotype = 0 # 0: normal, 1: silence, >1: custom action
         self.custom_img_cycle = {}
+        self.custom_face_cycle = {}
+        self.custom_coord_cycle = {}
         self.custom_audio_cycle = {}
         self.custom_audio_index = {}
+        self.custom_has_audio = {}
         self.custom_index = {}
         self.msgqueues = []
         # self.custom_opt = {}
@@ -208,13 +212,42 @@ class BaseAvatar:
             return
         atype = int(item['audiotype'])
         self.custom_img_cycle[atype] = read_imgs(input_img_list)
-        if item.get('audiopath'):
-            self.custom_audio_cycle[atype], sample_rate = sf.read(item['audiopath'], dtype='float32')
+        if item.get('audiopath') and os.path.isfile(item['audiopath']):
+            audio_arr, sample_rate = sf.read(item['audiopath'], dtype='float32')
+            if audio_arr.ndim > 1:
+                audio_arr = audio_arr[:, 0]
+            self.custom_audio_cycle[atype] = audio_arr
             self.custom_audio_index[atype] = 0
+            self.custom_has_audio[atype] = bool(audio_arr.size > 0 and np.max(np.abs(audio_arr)) > 1e-4)
+        else:
+            self.custom_has_audio[atype] = False
         self.custom_index[atype] = 0
         if not hasattr(self, 'custom_voice_text'):
             self.custom_voice_text = {}
         self.custom_voice_text[atype] = (item.get('voice_text') or '').strip()
+
+        # Load optional face_imgs + coords.pkl for speak-while-acting lip-sync
+        face_imgs_dir = os.path.join(item['imgpath'], 'face_imgs')
+        coords_path = os.path.join(item['imgpath'], 'coords.pkl')
+        self.custom_face_cycle.pop(atype, None)
+        self.custom_coord_cycle.pop(atype, None)
+        if os.path.isdir(face_imgs_dir) and os.path.isfile(coords_path):
+            try:
+                face_list = glob.glob(os.path.join(face_imgs_dir, '*.[jpJP][pnPN]*[gG]'))
+                face_list = sorted(face_list, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
+                with open(coords_path, 'rb') as f:
+                    coords = pickle.load(f)
+                if len(face_list) == len(self.custom_img_cycle[atype]) and len(coords) == len(self.custom_img_cycle[atype]):
+                    self.custom_face_cycle[atype] = read_imgs(face_list)
+                    self.custom_coord_cycle[atype] = coords
+                    logger.info(f"Loaded lip-sync face data for custom action audiotype={atype} ({len(coords)} frames)")
+                else:
+                    logger.warning(
+                        f"Face/coord count mismatch for audiotype={atype}: "
+                        f"imgs={len(self.custom_img_cycle[atype])}, faces={len(face_list)}, coords={len(coords)}"
+                    )
+            except Exception as e:
+                logger.warning(f"Failed to load face data for custom action audiotype={atype}: {e}")
 
     def __loadcustom(self):
         if not hasattr(self.opt, 'customopt') or not self.opt.customopt:
@@ -315,23 +348,62 @@ class BaseAvatar:
     
     def get_custom_audio_stream(self, audiotype):
         idx = self.custom_audio_index[audiotype]
-        stream = self.custom_audio_cycle[audiotype][idx:idx+self.chunk]
+        audio_arr = self.custom_audio_cycle[audiotype]
+        stream = audio_arr[idx:idx+self.chunk]
+        if stream.shape[0] < self.chunk:
+            padded = np.zeros(self.chunk, dtype=np.float32)
+            padded[:stream.shape[0]] = stream
+            stream = padded
         self.custom_audio_index[audiotype] += self.chunk
-        if self.custom_audio_index[audiotype] >= self.custom_audio_cycle[audiotype].shape[0]:
-            self.custom_audiotype = 1
+        if self.custom_audio_index[audiotype] >= audio_arr.shape[0]:
+            self.custom_audio_index[audiotype] = 0
+            if self.custom_img_cycle.get(audiotype) is None:
+                self.custom_audiotype = 1
         return stream
     
-    def set_custom_state(self, audiotype, reinit=True):
+    def set_custom_state(self, audiotype, reinit=True, speak_voice_text=True):
         print('set_custom_state:', audiotype)
-        if self.custom_audio_index.get(audiotype) is None:
+        if self.custom_img_cycle.get(audiotype) is None and self.custom_audio_index.get(audiotype) is None:
             return
         self.custom_audiotype = audiotype
         if reinit:
-            self.custom_audio_index[audiotype] = 0
+            if audiotype in self.custom_audio_index:
+                self.custom_audio_index[audiotype] = 0
+            if audiotype in self.custom_index:
+                self.custom_index[audiotype] = 0
+        if speak_voice_text:
+            voice_text = getattr(self, 'custom_voice_text', {}).get(audiotype, '')
+            if voice_text:
+                self.put_msg_txt(voice_text)
+
+    def supports_action_lipsync(self, audiotype: int) -> bool:
+        """Override in subclasses that can run lip-sync directly on custom action frames."""
+        return False
+
+    def inference_batch_items(self, frame_refs: list[tuple[int, int]], audiofeat_batch):
+        """Default fallback for subclasses that only implement index-based inference_batch."""
+        start_idx = frame_refs[0][1] if frame_refs else 0
+        return self.inference_batch(start_idx, audiofeat_batch)
+
+    def paste_back_frame_ref(self, pred_frame, frame_ref: tuple[int, int]):
+        """Default fallback pasting back to base avatar frames."""
+        _, idx = frame_ref
+        return self.paste_back_frame(pred_frame, idx)
+
+    def _next_action_frame_idx(self, audiotype: int) -> int:
+        """Advance custom action frame index by 1; when clip finishes, return to normal state (0)."""
+        frames = self.custom_img_cycle[audiotype]
+        cur = self.custom_index.get(audiotype, 0)
+        if cur >= len(frames):
+            cur = len(frames) - 1
+        self.custom_index[audiotype] = cur + 1
+        if self.custom_index[audiotype] >= len(frames):
             self.custom_index[audiotype] = 0
-        voice_text = getattr(self, 'custom_voice_text', {}).get(audiotype, '')
-        if voice_text:
-            self.put_msg_txt(voice_text)
+            if audiotype in self.custom_audio_index:
+                self.custom_audio_index[audiotype] = 0
+            if self.custom_audiotype == audiotype:
+                self.custom_audiotype = 0
+        return cur
 
     # ========================== Core Rendering & Pipeline Bridge ==========================
     def get_avatar_length(self):
@@ -371,15 +443,36 @@ class BaseAvatar:
 
             if is_all_silence: # All silence data: only need fullimg, no inference required
                 for i in range(self.batch_size):
-                    idx = mirror_index(length, index)
-                    self.res_frame_queue.put((None, audio_frames[i*2:i*2+2], idx))
-                    index = index + 1
+                    atype = self.custom_audiotype
+                    if atype > 1 and self.custom_img_cycle.get(atype) is not None:
+                        fidx = self._next_action_frame_idx(atype)
+                        frame_ref = (atype, fidx)
+                    elif self.custom_index.get(1) is not None and self.custom_img_cycle.get(1) is not None:
+                        fidx = mirror_index(len(self.custom_img_cycle[1]), self.custom_index[1])
+                        self.custom_index[1] += 1
+                        frame_ref = (1, fidx)
+                    else:
+                        fidx = mirror_index(length, index)
+                        index = index + 1
+                        frame_ref = (0, fidx)
+                    self.res_frame_queue.put((None, audio_frames[i*2:i*2+2], frame_ref))
             else:
                 if current_speaking and not last_speaking and self.custom_index.get(1) is not None: # Transition from silence to speaking with custom static video
                     index = 0
                 t = time.perf_counter()
 
-                pred = self.inference_batch(index, audiofeat_batch)
+                frame_refs: list[tuple[int, int]] = []
+                for i in range(self.batch_size):
+                    atype = self.custom_audiotype
+                    if atype > 1 and self.supports_action_lipsync(atype):
+                        fidx = self._next_action_frame_idx(atype)
+                        frame_refs.append((atype, fidx))
+                    else:
+                        fidx = mirror_index(length, index)
+                        index = index + 1
+                        frame_refs.append((0, fidx))
+
+                pred = self.inference_batch_items(frame_refs, audiofeat_batch)
 
                 counttime += (time.perf_counter() - t)
                 count += self.batch_size
@@ -388,8 +481,7 @@ class BaseAvatar:
                     count = 0
                     counttime = 0
                 for i, res_frame in enumerate(pred):
-                    self.res_frame_queue.put((res_frame, audio_frames[i*2:i*2+2], mirror_index(length, index)))
-                    index = index + 1
+                    self.res_frame_queue.put((res_frame, audio_frames[i*2:i*2+2], frame_refs[i]))
                     
             if current_speaking != last_speaking:
                 logger.info(f"inference state switch: {'speaking' if last_speaking else 'silent'} -> {'speaking' if current_speaking else 'silent'}")
@@ -397,70 +489,72 @@ class BaseAvatar:
         logger.info('baseavatar inference thread stop')
 
     def process_frames(self,quit_event):
-        enable_transition = False  # Set False to disable transition effect, True to enable
-        
+        enable_transition = True   # Smooth crossfade between idle / speaking / custom actions
+        _transition_duration = 0.2 # ~5 frames @ 25fps
         _last_speaking = False
-        _transition_start = time.time()
-        if enable_transition:
-            _transition_duration = 0.1  # Transition duration
-            _last_silent_frame = None  # Silent frame cache
-            _last_speaking_frame = None  # Speaking frame cache
+        _last_source_key = None    # (is_speaking, active_audiotype)
+        _transition_start = 0.0
+        _transition_from_frame = None
+        _last_output_frame = None
 
         self.output.start()
         
         while not quit_event.is_set():
             try:
                 audio_frames: list[AudioFrameData]
-                res_frame,audio_frames,idx = self.res_frame_queue.get(block=True, timeout=1)
+                res_frame, audio_frames, frame_ref = self.res_frame_queue.get(block=True, timeout=1)
             except queue.Empty:
                 continue
+
+            if isinstance(frame_ref, tuple):
+                active_atype, idx = frame_ref
+            else:
+                active_atype, idx = 0, frame_ref
             
-            # Detect state transition
+            # Detect state / action transition
             current_speaking = not (audio_frames[0].type!=0 and audio_frames[1].type!=0)
             if current_speaking != _last_speaking:
                 logger.info(f"state switch: {'speaking' if _last_speaking else 'silent'} -> {'speaking' if current_speaking else 'silent'}")
-                _transition_start = time.time()
             _last_speaking = current_speaking
 
-            if audio_frames[0].type!=0 and audio_frames[1].type!=0: # All silence data: only need fullimg
+            source_key = (current_speaking, active_atype)
+            if enable_transition and _last_source_key is not None and source_key != _last_source_key:
+                _transition_start = time.time()
+                if _last_output_frame is not None:
+                    _transition_from_frame = _last_output_frame.copy()
+            _last_source_key = source_key
+
+            if audio_frames[0].type!=0 and audio_frames[1].type!=0: # All silence / silent action
                 self.speaking = False
-                audiotype = audio_frames[0].type
-                if self.custom_index.get(audiotype) is not None: # Custom video available
-                    mirindex = mirror_index(len(self.custom_img_cycle[audiotype]),self.custom_index[audiotype])
-                    target_frame = self.custom_img_cycle[audiotype][mirindex]
-                    self.custom_index[audiotype] += 1
+                if active_atype > 0 and self.custom_img_cycle.get(active_atype) is not None:
+                    target_frame = self.custom_img_cycle[active_atype][idx]
                 else:
                     target_frame = self.frame_list_cycle[idx]
-                
-                if enable_transition:
-                    # Speaking -> silent transition
-                    if time.time() - _transition_start < _transition_duration and _last_speaking_frame is not None:
-                        alpha = min(1.0, (time.time() - _transition_start) / _transition_duration)
-                        combine_frame = cv2.addWeighted(_last_speaking_frame, 1-alpha, target_frame, alpha, 0)
-                    else:
-                        combine_frame = target_frame
-                    # Cache silent frame
-                    _last_silent_frame = combine_frame.copy()
-                else:
-                    combine_frame = target_frame
             else:
                 self.speaking = True
                 try:
-                    current_frame = self.paste_back_frame(res_frame,idx)
+                    target_frame = self.paste_back_frame_ref(res_frame, (active_atype, idx))
                 except Exception as e:
                     logger.warning(f"paste_back_frame error: {e}")
                     continue
-                if enable_transition:
-                    # Silent -> speaking transition
-                    if time.time() - _transition_start < _transition_duration and _last_silent_frame is not None:
-                        alpha = min(1.0, (time.time() - _transition_start) / _transition_duration)
-                        combine_frame = cv2.addWeighted(_last_silent_frame, 1-alpha, current_frame, alpha, 0)
-                    else:
-                        combine_frame = current_frame
-                    # Cache speaking frame
-                    _last_speaking_frame = combine_frame.copy()
+
+            if (
+                enable_transition
+                and _transition_from_frame is not None
+                and _transition_from_frame.shape == target_frame.shape
+            ):
+                elapsed = time.time() - _transition_start
+                if elapsed < _transition_duration:
+                    alpha = min(1.0, max(0.0, elapsed / _transition_duration))
+                    combine_frame = cv2.addWeighted(_transition_from_frame, 1.0 - alpha, target_frame, alpha, 0)
                 else:
-                    combine_frame = current_frame
+                    combine_frame = target_frame
+                    _transition_from_frame = None
+            else:
+                combine_frame = target_frame
+
+            if enable_transition:
+                _last_output_frame = combine_frame
 
             cv2.putText(combine_frame, "LiveTalking", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
             
