@@ -75,6 +75,7 @@ class BaseAvatar:
         self.width = self.height = 0
 
         self.custom_audiotype = 0 # 0: normal, 1: silence, >1: custom action
+        self._action_has_spoken = False
         self.custom_img_cycle = {}
         self.custom_face_cycle = {}
         self.custom_coord_cycle = {}
@@ -194,7 +195,8 @@ class BaseAvatar:
             self.tts.flush_talk()
         if hasattr(self, 'asr') and hasattr(self.asr, 'flush_talk'):
             self.asr.flush_talk()
-        self.custom_audiotype = 0  
+        self.custom_audiotype = 0
+        self._action_has_spoken = False
 
     # def flush(self):
     #     self.flush_talk()
@@ -366,6 +368,7 @@ class BaseAvatar:
         if self.custom_img_cycle.get(audiotype) is None and self.custom_audio_index.get(audiotype) is None:
             return
         self.custom_audiotype = audiotype
+        self._action_has_spoken = False
         if reinit:
             if audiotype in self.custom_audio_index:
                 self.custom_audio_index[audiotype] = 0
@@ -390,14 +393,32 @@ class BaseAvatar:
         _, idx = frame_ref
         return self.paste_back_frame(pred_frame, idx)
 
-    def _next_action_frame_idx(self, audiotype: int) -> int:
-        """Advance custom action frame index by 1; when clip finishes, return to normal state (0)."""
+    def _has_pending_speech(self) -> bool:
+        """Return True if TTS or ASR still has queued audio/text waiting to be spoken."""
+        if hasattr(self, 'asr') and hasattr(self.asr, 'queue') and not self.asr.queue.empty():
+            return True
+        if hasattr(self, 'tts') and hasattr(self.tts, 'msgqueue') and not self.tts.msgqueue.empty():
+            return True
+        return False
+
+    def _next_action_frame_idx(self, audiotype: int, ping_pong: bool = False) -> int:
+        """Advance custom action frame index.
+        - ping_pong=True (while speaking): smoothly loops 0 -> N-1 -> 0 -> ... via mirror_index.
+        - ping_pong=False (silent standalone action): plays once 0 -> N-1, then resets to 0.
+        """
         frames = self.custom_img_cycle[audiotype]
+        n = len(frames)
+        if n <= 0:
+            return 0
         cur = self.custom_index.get(audiotype, 0)
-        if cur >= len(frames):
-            cur = len(frames) - 1
+        if ping_pong:
+            fidx = mirror_index(n, cur)
+            self.custom_index[audiotype] = cur + 1
+            return fidx
+        if cur >= n:
+            cur = n - 1
         self.custom_index[audiotype] = cur + 1
-        if self.custom_index[audiotype] >= len(frames):
+        if self.custom_index[audiotype] >= n:
             self.custom_index[audiotype] = 0
             if audiotype in self.custom_audio_index:
                 self.custom_audio_index[audiotype] = 0
@@ -442,10 +463,17 @@ class BaseAvatar:
             current_speaking = not is_all_silence
 
             if is_all_silence: # All silence data: only need fullimg, no inference required
+                # If an action was playing alongside speech and speech has now finished
+                # (no more queued TTS/ASR audio), smoothly return to idle.
+                if self.custom_audiotype > 1 and self._action_has_spoken and not self._has_pending_speech():
+                    self.custom_audiotype = 0
+                    self._action_has_spoken = False
+
                 for i in range(self.batch_size):
                     atype = self.custom_audiotype
                     if atype > 1 and self.custom_img_cycle.get(atype) is not None:
-                        fidx = self._next_action_frame_idx(atype)
+                        # If between consecutive sentences of the same reply, keep ping-ponging smoothly
+                        fidx = self._next_action_frame_idx(atype, ping_pong=self._action_has_spoken)
                         frame_ref = (atype, fidx)
                     elif self.custom_index.get(1) is not None and self.custom_img_cycle.get(1) is not None:
                         fidx = mirror_index(len(self.custom_img_cycle[1]), self.custom_index[1])
@@ -459,13 +487,15 @@ class BaseAvatar:
             else:
                 if current_speaking and not last_speaking and self.custom_index.get(1) is not None: # Transition from silence to speaking with custom static video
                     index = 0
+                if self.custom_audiotype > 1:
+                    self._action_has_spoken = True
                 t = time.perf_counter()
 
                 frame_refs: list[tuple[int, int]] = []
                 for i in range(self.batch_size):
                     atype = self.custom_audiotype
                     if atype > 1 and self.supports_action_lipsync(atype):
-                        fidx = self._next_action_frame_idx(atype)
+                        fidx = self._next_action_frame_idx(atype, ping_pong=True)
                         frame_refs.append((atype, fidx))
                     else:
                         fidx = mirror_index(length, index)
