@@ -10,21 +10,21 @@ r: 10
 
 # -------- Avatar Model ----------------------------------------------------------
 model: wav2lip                 # musetalk / wav2lip / ultralight
-avatar_id: wav2lip256_avatar1
-batch_size: 16
+avatar_id: custom_avatar1
+batch_size: 8
 
 # -------- Custom Actions ----------------------------------------------------------
-customvideo_config: ''
+customvideo_config: 'data/custom_config.json'
 
 # -------- TTS ----------------------------------------------------------
-tts: edgetts                   # edgetts / gpt-sovits / cosyvoice / fishtts / tencent / doubao / indextts2 / azuretts / qwentts
-REF_FILE: 'vi-VN-NamMinhNeural'                   # voice name or reference audio file path (wav, 16kHz, mono)
-REF_TEXT: ''                   # reference text for voice cloning (English or Chinese)
-TTS_SERVER: ''                 # TTS server URL, no trailing slash
+tts: vieneutts                 # vieneutts / pipertts / edgetts / gpt-sovits / cosyvoice / fishtts / tencent / doubao / indextts2 / azuretts / qwentts
+REF_FILE: 'Hải Đăng'           # VieNeu voice name (e.g. Hải Đăng, Trúc Ly, Mai Anh, Thùy Dung, Quang Sơn, Minh Triết) or local .wav/.mp3 path for voice cloning
+REF_TEXT: ''                   # reference text for voice cloning (not needed for VieNeu-TTS)
+TTS_SERVER: 'http://127.0.0.1:8020'  # VieNeu-TTS server URL, no trailing slash
 
 # -------- LLM ----------------------------------------------------------
-llm_provider: dashscope        # dashscope / orcarouter
-llm_model: ''                  # model override, empty = provider default (qwen-plus / orcarouter/auto)
+llm_provider: ''               # empty = read LLM_PROVIDER from .env (fallback: dashscope)
+llm_model: ''                  # empty = read LLM_MODEL from .env (fallback: provider default)
 
 # -------- Transport ----------------------------------------------------------
 transport: webrtc              # rtcpush / webrtc / rtmp / virtualcam

@@ -71,18 +71,18 @@ def parse_args():
                         help="custom action json")
 
     # ─── TTS ───────────────────────────────────────────────────────────
-    parser.add_argument('--tts', type=str, default='edgetts',
-                        help="tts plugin: edgetts/gpt-sovits/cosyvoice/fishtts/tencent/doubao/indextts2/azuretts/qwentts")
-    parser.add_argument('--REF_FILE', type=str, default="vi-VN-NamMinhNeural",
-                        help="Reference audio filename or voice model ID")
+    parser.add_argument('--tts', type=str, default='vieneutts',
+                        help="tts plugin: vieneutts/pipertts/edgetts/gpt-sovits/cosyvoice/fishtts/tencent/doubao/indextts2/azuretts/qwentts")
+    parser.add_argument('--REF_FILE', type=str, default="Hải Đăng",
+                        help="VieNeu voice name / reference audio path (wav/mp3) / Piper .onnx path")
     parser.add_argument('--REF_TEXT', type=str, default=None)
-    parser.add_argument('--TTS_SERVER', type=str, default='http://127.0.0.1:9880')
+    parser.add_argument('--TTS_SERVER', type=str, default='http://127.0.0.1:8020')
 
     # ─── LLM ──────────────────────────────────────────────────────────
     parser.add_argument('--llm_provider', type=str, default='dashscope',
-                        help="llm provider: dashscope/orcarouter")
+                        help="llm provider: dashscope/orcarouter/ollama")
     parser.add_argument('--llm_model', type=str, default='',
-                        help="llm model override, empty = provider default (qwen-plus / orcarouter/auto)")
+                        help="llm model override, empty = provider default (qwen-plus / orcarouter/auto / qwen2.5:3b)")
 
     # ─── Transport ─────────────────────────────────────────────────────
     parser.add_argument('--transport', type=str, default='webrtc',

@@ -30,6 +30,7 @@ einops
 
 transformers #==4.46.2
 edge_tts
+piper-tts
 flask
 #flask_sockets
 opencv-python-headless

@@ -96,6 +96,25 @@ def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
     if custom_config:
         opt_this.customopt = json.loads(custom_config)
 
+    # Merge per-avatar custom actions saved in admin.db (overrides global customopt for matching audiotype)
+    try:
+        from server import admin_db
+        db_actions = admin_db.list_avatar_actions(avatar_id)
+        if db_actions:
+            merged = {int(item['audiotype']): item for item in (opt_this.customopt or [])}
+            for act in db_actions:
+                merged[int(act['audiotype'])] = {
+                    'audiotype': int(act['audiotype']),
+                    'tag': act['tag'],
+                    'description': act['description'],
+                    'voice_text': act.get('voice_text', ''),
+                    'imgpath': act['imgpath'],
+                    'audiopath': act['audiopath'],
+                }
+            opt_this.customopt = list(merged.values())
+    except Exception as e:
+        logger.warning(f"Failed to load per-avatar custom actions for {avatar_id}: {e}")
+
     avatar_session = registry.create("avatar", opt.model, opt=opt_this, model=model, avatar=avatar_this)
     return avatar_session
 

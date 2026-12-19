@@ -88,6 +88,9 @@ class BaseAvatar:
 
         _tts_modules = {
             'edgetts': 'tts.edge',
+            'pipertts': 'tts.piper',
+            'vieneutts': 'tts.vieneu',
+            'vieneu': 'tts.vieneu',
             'gpt-sovits': 'tts.sovits',
             'xtts': 'tts.xtts',
             # 'cosyvoice': 'tts.cosyvoice',
@@ -195,19 +198,29 @@ class BaseAvatar:
     def is_speaking(self) -> bool:
         return self.speaking
     
+    def load_custom_action(self, item: dict):
+        """Load or hot-reload a single custom action entry into memory."""
+        logger.info(item)
+        input_img_list = glob.glob(os.path.join(item['imgpath'], '*.[jpJP][pnPN]*[gG]'))
+        input_img_list = sorted(input_img_list, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
+        if not input_img_list:
+            logger.warning(f"No images found for custom action audiotype={item.get('audiotype')} in {item.get('imgpath')}")
+            return
+        atype = int(item['audiotype'])
+        self.custom_img_cycle[atype] = read_imgs(input_img_list)
+        if item.get('audiopath'):
+            self.custom_audio_cycle[atype], sample_rate = sf.read(item['audiopath'], dtype='float32')
+            self.custom_audio_index[atype] = 0
+        self.custom_index[atype] = 0
+        if not hasattr(self, 'custom_voice_text'):
+            self.custom_voice_text = {}
+        self.custom_voice_text[atype] = (item.get('voice_text') or '').strip()
+
     def __loadcustom(self):
         if not hasattr(self.opt, 'customopt') or not self.opt.customopt:
             return
         for item in self.opt.customopt:
-            logger.info(item)
-            input_img_list = glob.glob(os.path.join(item['imgpath'], '*.[jpJP][pnPN]*[gG]'))
-            input_img_list = sorted(input_img_list, key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
-            self.custom_img_cycle[item['audiotype']] = read_imgs(input_img_list)
-            if item.get('audiopath'):
-                self.custom_audio_cycle[item['audiotype']], sample_rate = sf.read(item['audiopath'], dtype='float32')
-                self.custom_audio_index[item['audiotype']] = 0
-            self.custom_index[item['audiotype']] = 0
-            # self.custom_opt[item['audiotype']] = item
+            self.load_custom_action(item)
 
     def init_customindex(self):
         self.custom_audiotype = 0
@@ -316,6 +329,9 @@ class BaseAvatar:
         if reinit:
             self.custom_audio_index[audiotype] = 0
             self.custom_index[audiotype] = 0
+        voice_text = getattr(self, 'custom_voice_text', {}).get(audiotype, '')
+        if voice_text:
+            self.put_msg_txt(voice_text)
 
     # ========================== Core Rendering & Pipeline Bridge ==========================
     def get_avatar_length(self):

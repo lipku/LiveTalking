@@ -311,10 +311,91 @@
         </div>
     </div>
 
+    <!-- Custom Actions Modal -->
+    <div class="modal fade" id="actionsModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-stars me-2"></i>Custom Actions — <span id="actionsAvatarLabel"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <div class="small text-muted mb-2">
+                            Built-in tags: <code>[NOD]</code> (2), <code>[WAVE]</code> (3), <code>[EXPLAIN]</code> (4). Upload videos here to override built-in gestures or add new custom tags (auto-injected into the LLM prompt).
+                        </div>
+                        <div id="actionsList"></div>
+                    </div>
+                    <hr>
+                    <h6 class="fw-bold mb-3"><i class="bi bi-cloud-arrow-up me-1"></i>Add / Update Action Video</h6>
+                    <form id="actionForm">
+                        <input type="hidden" id="actionAvatarId">
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Action Tag</label>
+                                <input type="text" class="form-control" name="tag" id="actionTagInput" list="actionTagSuggestions"
+                                       placeholder="e.g. HEART, NOD, EXPLAIN" pattern="[A-Za-z][A-Za-z0-9_]{0,31}" required>
+                                <datalist id="actionTagSuggestions">
+                                    <option value="NOD">
+                                    <option value="WAVE">
+                                    <option value="EXPLAIN">
+                                    <option value="HEART">
+                                    <option value="POINT">
+                                </datalist>
+                            </div>
+                            <div class="col-md-8 mb-3">
+                                <label class="form-label">When should AI trigger this? <span class="text-muted small">(LLM prompt)</span></label>
+                                <input type="text" class="form-control" name="description"
+                                       placeholder="e.g. when thanking customers or celebrating an order">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Voice Text (Echo) <span class="text-muted small">(optional — spoken when this action runs; leave empty to skip)</span></label>
+                            <input type="text" class="form-control" name="voice_text"
+                                   placeholder="e.g. Cảm ơn bạn đã ủng hộ shop nhé!">
+                        </div>
+                        <div class="row align-items-center">
+                            <div class="col-md-7 mb-3">
+                                <label class="form-label">Action Video <span class="text-muted small">(recommended 2–6s)</span></label>
+                                <input type="file" class="form-control" name="video_file" accept="video/*" required>
+                            </div>
+                            <div class="col-md-5 mb-3 pt-md-4">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="keep_audio" id="actionKeepAudio" value="true">
+                                    <label class="form-check-label small" for="actionKeepAudio">
+                                        Keep original video audio (unchecked = silent)
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                    <div class="alert alert-danger d-none" id="actionError"></div>
+                    <div class="d-none" id="actionProgressWrap">
+                        <div class="d-flex justify-content-between small text-muted mb-1">
+                            <span id="actionProgressLabel">Uploading</span>
+                            <span id="actionProgressPct">0%</span>
+                        </div>
+                        <div class="progress" style="height:8px;">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated"
+                                 id="actionProgressBar" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                    <button class="btn btn-primary-custom" id="actionSubmit" onclick="submitAction()">
+                        <i class="bi bi-plus-circle me-1"></i>Upload Action
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         const createModal = new bootstrap.Modal(document.getElementById('createModal'));
         const editModal = new bootstrap.Modal(document.getElementById('editModal'));
+        const actionsModal = new bootstrap.Modal(document.getElementById('actionsModal'));
         const STATUS_LABEL = {
             'pending': ['Generating', 'status-pending'],
             'running': ['Generating', 'status-running'],
@@ -430,6 +511,9 @@
                             <div class="card-actions mt-auto">
                                 <button class="btn btn-sm btn-primary-custom" onclick="useAvatar('${enc}')">
                                     <i class="bi bi-play-fill"></i> Use
+                                </button>
+                                <button class="btn btn-sm btn-outline-primary" onclick="openActions('${enc}')">
+                                    <i class="bi bi-stars"></i> Actions
                                 </button>
                                 <button class="btn btn-sm btn-outline-secondary" onclick="openEdit('${enc}')">
                                     <i class="bi bi-pencil"></i> Edit
@@ -639,6 +723,109 @@
                 errBox.classList.remove('d-none');
             } finally {
                 btn.disabled = false;
+            }
+        }
+
+        // ─── Custom Actions ──────────────────────────────────────
+        let currentActionsAvatarId = '';
+
+        async function openActions(encodedId) {
+            currentActionsAvatarId = decodeURIComponent(encodedId);
+            document.getElementById('actionAvatarId').value = currentActionsAvatarId;
+            document.getElementById('actionsAvatarLabel').textContent = currentActionsAvatarId;
+            document.getElementById('actionForm').reset();
+            document.getElementById('actionError').classList.add('d-none');
+            document.getElementById('actionProgressWrap').classList.add('d-none');
+            actionsModal.show();
+            await loadActions(currentActionsAvatarId);
+        }
+
+        async function loadActions(avatarId) {
+            const box = document.getElementById('actionsList');
+            box.innerHTML = '<div class="text-muted small">Loading actions...</div>';
+            try {
+                const res = await fetch(`/api/avatar/${encodeURIComponent(avatarId)}/actions`);
+                const result = await res.json();
+                if (result.code !== 0) throw new Error(result.msg);
+                const list = result.data.actions || [];
+                if (!list.length) {
+                    box.innerHTML = '<div class="text-muted small fst-italic">No custom actions uploaded for this avatar yet.</div>';
+                    return;
+                }
+                box.innerHTML = `<div class="list-group">${list.map(act => `
+                    <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            <span class="badge bg-primary me-1">[${escapeHtml(act.tag)}]</span>
+                            <span class="badge bg-light text-dark border me-2">audiotype: ${act.audiotype}</span>
+                            <span class="small text-muted">${escapeHtml(act.description) || 'No description'}</span>
+                            ${act.voice_text ? `<div class="small text-success mt-1"><i class="bi bi-volume-up-fill me-1"></i>Echo: "${escapeHtml(act.voice_text)}"</div>` : ''}
+                        </div>
+                        <button class="btn btn-sm btn-outline-danger" onclick="deleteAction('${encodeURIComponent(act.tag)}')">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>`).join('')}</div>`;
+            } catch (e) {
+                box.innerHTML = `<div class="alert alert-danger py-2 small mb-0">Failed to load actions: ${escapeHtml(e.message)}</div>`;
+            }
+        }
+
+        async function submitAction() {
+            const form = document.getElementById('actionForm');
+            if (!form.reportValidity()) return;
+            const avatarId = currentActionsAvatarId;
+            const btn = document.getElementById('actionSubmit');
+            const errBox = document.getElementById('actionError');
+            const progWrap = document.getElementById('actionProgressWrap');
+            const progLabel = document.getElementById('actionProgressLabel');
+            const progPct = document.getElementById('actionProgressPct');
+            const progBar = document.getElementById('actionProgressBar');
+
+            errBox.classList.add('d-none');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Processing...';
+            progWrap.classList.remove('d-none');
+            progLabel.textContent = 'Uploading';
+            progPct.textContent = '0%';
+            progBar.style.width = '0%';
+
+            const fd = new FormData(form);
+            fd.set('tag', (fd.get('tag') || '').trim().toUpperCase());
+            if (!document.getElementById('actionKeepAudio').checked) {
+                fd.set('keep_audio', 'false');
+            }
+
+            try {
+                await uploadFormData(`/api/avatar/${encodeURIComponent(avatarId)}/actions`, fd, pct => {
+                    const p = Math.round(pct);
+                    progLabel.textContent = p < 100 ? 'Uploading' : 'Extracting frames...';
+                    progPct.textContent = p + '%';
+                    progBar.style.width = p + '%';
+                });
+                form.reset();
+                progWrap.classList.add('d-none');
+                await loadActions(avatarId);
+            } catch (e) {
+                progWrap.classList.add('d-none');
+                errBox.textContent = e.message || String(e);
+                errBox.classList.remove('d-none');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Upload Action';
+            }
+        }
+
+        async function deleteAction(encodedTag) {
+            const tag = decodeURIComponent(encodedTag);
+            if (!confirm(`Delete action [${tag}] for avatar "${currentActionsAvatarId}"?`)) return;
+            try {
+                const res = await fetch(`/api/avatar/${encodeURIComponent(currentActionsAvatarId)}/actions/${encodedTag}`, {
+                    method: 'DELETE',
+                });
+                const result = await res.json();
+                if (result.code !== 0) return alert('Delete failed: ' + result.msg);
+                await loadActions(currentActionsAvatarId);
+            } catch (e) {
+                alert('Network error: ' + e.message);
             }
         }
 
