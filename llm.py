@@ -221,3 +221,95 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
     except Exception as e:
         logger.exception('llm exceptiopn:')
         return
+
+
+def paraphrase_product_script(product: dict, opt, temperature: float = 0.4) -> dict:
+    """Lightly vary a product pitch script using LLM at low temperature (0.3-0.5)
+    while strictly preserving product code, name, brand, price, and key description facts.
+    Intended to be spoken via `type: "echo"` (avatar_session.put_msg_txt).
+    """
+    code = str(product.get("code") or "").strip()
+    name = str(product.get("name") or "").strip()
+    brand = str(product.get("brand") or "").strip()
+    price_display = str(product.get("price_display") or product.get("price") or "").strip()
+    description = str(product.get("description") or "").strip()
+    base_script = str(product.get("base_script") or "").strip()
+
+    if not base_script:
+        parts = []
+        if code:
+            parts.append(f"Mã {code}")
+        if name:
+            parts.append(name)
+        if brand:
+            parts.append(f"của nhãn hàng {brand}")
+        if description:
+            parts.append(description)
+        if price_display:
+            parts.append(f"giá chỉ {price_display}")
+        base_script = ", ".join(parts) + "."
+
+    # Clamp temperature to the recommended low range [0.3, 0.5]
+    temp = max(0.3, min(0.5, float(temperature)))
+
+    system_prompt = (
+        "Bạn là MC livestream bán hàng tiếng Việt chuyên nghiệp, thân thiện.\n"
+        "Nhiệm vụ: dựa vào thông tin sản phẩm (description) và kịch bản gốc (base_script), "
+        "hãy viết lại một phiên bản biến tấu nhẹ để đọc tự nhiên như văn nói.\n"
+        "QUY TẮC BẮT BUỘC:\n"
+        "1. GIỮ NGUYÊN 100% toàn bộ thông tin sự thật: mã sản phẩm, tên sản phẩm, nhãn hàng, giá bán và công dụng/thông số chính.\n"
+        "2. KHÔNG bịa thêm khuyến mãi, quà tặng, phần trăm giảm giá hoặc thông số không có trong dữ liệu.\n"
+        "3. CHỈ thay đổi nhẹ câu mở đầu, câu kêu gọi chốt đơn/bình luận mã sản phẩm, hoặc 1-2 từ đệm tự nhiên.\n"
+        "4. Chỉ viết tiếng Việt thuần (không lẫn chữ Hán), không dùng markdown, không dùng emoji, không gắn tag [EXPLAIN]/[WAVE].\n"
+        "5. Trả về duy nhất đoạn lời thoại hoàn chỉnh (2-4 câu ngắn gọn để đọc TTS)."
+    )
+
+    user_prompt = (
+        f"Mã sản phẩm: {code}\n"
+        f"Tên sản phẩm: {name}\n"
+        f"Nhãn hàng: {brand}\n"
+        f"Giá bán: {price_display}\n"
+        f"Mô tả (description): {description}\n"
+        f"Kịch bản gốc (base_script): {base_script}\n\n"
+        "Hãy biến tấu nhẹ đoạn lời thoại trên theo đúng quy tắc:"
+    )
+
+    try:
+        client = _llm_client(opt)
+        model = _llm_model(opt)
+        completion = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=temp,
+            max_tokens=280,
+        )
+        raw = (completion.choices[0].message.content or "").strip()
+        # Strip accidental quotes, markdown, or action tags
+        cleaned = _ANY_ACTION_TAG_RE.sub("", raw).strip().strip('"').strip("'").replace("*", "")
+
+        # Guardrail: ensure product code and price digits are preserved verbatim
+        digits_price = re.sub(r"\D", "", price_display)
+        cleaned_digits = re.sub(r"\D", "", cleaned)
+        code_ok = (not code) or (code in cleaned)
+        price_ok = (not digits_price) or (digits_price in cleaned_digits)
+
+        if cleaned and code_ok and price_ok:
+            return {
+                "script": cleaned,
+                "used_fallback": False,
+                "temperature": temp,
+            }
+        logger.warning(
+            f"paraphrase_product_script guardrail fallback (code_ok={code_ok}, price_ok={price_ok}): {cleaned[:160]}"
+        )
+    except Exception as e:
+        logger.warning(f"paraphrase_product_script LLM failed, falling back to base_script: {e}")
+
+    return {
+        "script": base_script,
+        "used_fallback": True,
+        "temperature": temp,
+    }

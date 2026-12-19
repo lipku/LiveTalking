@@ -203,6 +203,44 @@
                 </div>
             </div>
 
+            <!-- 2b. Product Showcase (LLM light paraphrase -> Echo) -->
+            <div class="glass-card">
+                <div class="card-header"><i class="bi bi-bag-heart-fill"></i> Giới thiệu sản phẩm (LLM biến tấu → Echo)</div>
+                <div class="card-body">
+                    <div class="mb-2">
+                        <label class="form-label">Chọn sản phẩm mẫu</label>
+                        <select class="form-select form-select-sm" id="productSelect" onchange="onProductChange()">
+                            <option value="">Đang tải danh sách sản phẩm...</option>
+                        </select>
+                    </div>
+                    <div id="productMeta" class="small text-muted mb-2" style="background: rgba(255,255,255,0.65); border: 1px solid rgba(0,0,0,0.06); border-radius: 8px; padding: 8px 10px;">
+                        Chọn sản phẩm để xem nhãn hàng, giá và mô tả.
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                        <div class="d-flex align-items-center gap-1">
+                            <label class="form-label mb-0 small">Temp:</label>
+                            <select class="form-select form-select-sm" id="productTemp" style="width: 78px;">
+                                <option value="0.3">0.3</option>
+                                <option value="0.4" selected>0.4</option>
+                                <option value="0.5">0.5</option>
+                            </select>
+                        </div>
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" id="productUseAction" checked>
+                            <label class="form-check-label small" for="productUseAction">Cử chỉ EXPLAIN</label>
+                        </div>
+                        <div class="ms-auto d-flex gap-2">
+                            <button class="btn-outline-custom btn-sm" id="btnPreviewProduct" onclick="runProductPitch(false)"><i class="bi bi-magic"></i> Xem thử</button>
+                            <button class="btn-primary-custom btn-sm" id="btnSpeakProduct" onclick="runProductPitch(true)"><i class="bi bi-megaphone-fill"></i> Biến tấu &amp; Đọc</button>
+                        </div>
+                    </div>
+                    <div id="productScriptBox" style="display:none;">
+                        <label class="form-label small mb-1">Lời thoại đã biến tấu <span id="productScriptTag" class="badge bg-secondary ms-1"></span></label>
+                        <textarea class="form-control form-control-sm" id="productScriptPreview" rows="3" readonly></textarea>
+                    </div>
+                </div>
+            </div>
+
             <!-- 3. Audio Upload -->
             <div class="glass-card">
                 <div class="card-header"><i class="bi bi-mic-fill"></i> Audio Driver (POST /humanaudio)</div>
@@ -487,6 +525,92 @@ function setAudiotype() {
         body: JSON.stringify({ audiotype: val, sessionid: String(sessionid) }),
     }).then(r => r.json()).then(d => console.log('set_audiotype:', d));
 }
+
+// ─── Product Showcase (LLM light paraphrase -> Echo) ───────
+let _sampleProducts = [];
+
+function loadProducts() {
+    fetch('/api/products')
+        .then(r => r.json())
+        .then(d => {
+            const sel = document.getElementById('productSelect');
+            _sampleProducts = (d && d.data && d.data.products) ? d.data.products : [];
+            if (!_sampleProducts.length) {
+                sel.innerHTML = '<option value="">Không có sản phẩm mẫu</option>';
+                return;
+            }
+            sel.innerHTML = _sampleProducts.map(p =>
+                `<option value="${p.code}">[${p.code}] ${p.name} — ${p.brand} (${p.price_display})</option>`
+            ).join('');
+            onProductChange();
+        })
+        .catch(err => console.error('loadProducts error:', err));
+}
+
+function onProductChange() {
+    const code = document.getElementById('productSelect').value;
+    const p = _sampleProducts.find(x => x.code === code);
+    const meta = document.getElementById('productMeta');
+    if (!p) {
+        meta.textContent = 'Chọn sản phẩm để xem nhãn hàng, giá và mô tả.';
+        return;
+    }
+    meta.innerHTML =
+        `<div><strong>Mã ${p.code}</strong> · <strong>${p.brand}</strong> · <span class="text-danger fw-bold">${p.price_display}</span></div>` +
+        `<div class="mt-1">${p.description}</div>`;
+}
+
+async function runProductPitch(speakNow) {
+    const code = document.getElementById('productSelect').value;
+    if (!code) return alert('Vui lòng chọn một sản phẩm');
+    if (speakNow && !sessionid) return alert('Vui lòng kết nối WebRTC trước khi cho nhân vật đọc');
+
+    const temperature = parseFloat(document.getElementById('productTemp').value) || 0.4;
+    const trigger_action = document.getElementById('productUseAction').checked;
+    const btnPreview = document.getElementById('btnPreviewProduct');
+    const btnSpeak = document.getElementById('btnSpeakProduct');
+    btnPreview.disabled = true;
+    btnSpeak.disabled = true;
+
+    try {
+        const res = await fetch('/api/products/speak', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                product_code: code,
+                temperature,
+                use_llm: true,
+                speak: speakNow,
+                trigger_action,
+                interrupt: true,
+                sessionid: speakNow ? String(sessionid) : '',
+            }),
+        });
+        const data = await res.json();
+        if (data.code !== 0) {
+            alert('Lỗi: ' + (data.msg || 'Không thể tạo lời thoại'));
+            return;
+        }
+        const info = data.data || {};
+        document.getElementById('productScriptBox').style.display = 'block';
+        document.getElementById('productScriptPreview').value = info.script || '';
+        const tag = document.getElementById('productScriptTag');
+        if (info.used_fallback) {
+            tag.className = 'badge bg-warning text-dark ms-1';
+            tag.textContent = 'Kịch bản gốc (fallback)';
+        } else {
+            tag.className = 'badge bg-success ms-1';
+            tag.textContent = `LLM temp=${info.temperature}${info.spoken ? ' · Đã gửi Echo' : ''}`;
+        }
+    } catch (e) {
+        alert('Lỗi kết nối: ' + e.message);
+    } finally {
+        btnPreview.disabled = false;
+        btnSpeak.disabled = false;
+    }
+}
+
+loadProducts();
 
 </script>
 </body>
