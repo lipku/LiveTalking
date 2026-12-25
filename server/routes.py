@@ -4,6 +4,7 @@
 
 import json
 import asyncio
+import queue
 import threading
 from aiohttp import web
 
@@ -175,6 +176,13 @@ async def is_speaking(request):
         return json_error("session not found")
     return json_ok(data=avatar_session.is_speaking())
 
+
+# SSE 心跳间隔（秒）。空闲超过这个时长就往流里写一行注释保活，
+# 否则 nginx / 云负载均衡的 idle timeout（常见 60s）会掐断长连接，
+# 客户端 EventSource 只能一直重连。
+SSE_HEARTBEAT_INTERVAL = 15
+
+
 async def sse_handler(request):
     """SSE 事件流，推送服务器状态更新到客户端"""
     sessionid = request.query.get('sessionid', '')
@@ -189,22 +197,29 @@ async def sse_handler(request):
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',
             'Connection': 'keep-alive',
-            'Access-Control-Allow-Origin': '*',
+            'X-Accel-Buffering': 'no',
+            #'Access-Control-Allow-Origin': '*',
         }
     )
     await response.prepare(request)
 
-    import queue
     msgqueue = queue.Queue()
     avatar_session.add_msgqueue(msgqueue)
 
+    loop = asyncio.get_running_loop()
+    last_write = loop.time()
     try:
         while True:
             try:
                 msg = msgqueue.get_nowait()
                 await response.write(f"data: {msg}\n\n".encode('utf-8'))
+                last_write = loop.time()
             except queue.Empty:
                 await asyncio.sleep(0.01)
+                if loop.time() - last_write >= SSE_HEARTBEAT_INTERVAL:
+                    # SSE 注释行：客户端会忽略，仅用于保活
+                    await response.write(b": ping\n\n")
+                    last_write = loop.time()
     except (asyncio.CancelledError, ConnectionResetError):
         logger.info('SSE connection closed for session: %s', sessionid)
     finally:
