@@ -144,7 +144,7 @@ class MuseReal(BaseAvatar):
         audio_feature_batch = audio_feature_batch.to(device=self.unet.device,
                                                         dtype=self.unet.model.dtype)
         audio_feature_batch = self.pe(audio_feature_batch)
-        latent_batch = latent_batch.to(dtype=self.unet.model.dtype)
+        latent_batch = latent_batch.to(device=self.unet.device, dtype=self.unet.model.dtype)
 
         pred_latents = self.unet.model(latent_batch, 
                                     self.timesteps, 
