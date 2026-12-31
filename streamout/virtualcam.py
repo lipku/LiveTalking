@@ -6,6 +6,7 @@ import queue
 import threading
 import time
 
+import cv2
 import numpy as np
 from streamout.base_output import BaseOutput
 from registry import register
