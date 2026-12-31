@@ -26,6 +26,7 @@ class RTMPOutput(BaseOutput):
         self.fps = getattr(opt, 'fps', 25)
         self.bitrate = getattr(opt, 'bitrate', 1000000)
         self._streamer = None
+        self._failed = False
 
         #统计视频帧率用
         self.framecount = 0
@@ -37,12 +38,13 @@ class RTMPOutput(BaseOutput):
         import queue
         self._audio_queue = queue.Queue()
         self._quit_event = False
+        self._failed = False
 
     def _init_streamer(self, frame_height, frame_width):
         try:
-            from rtmp_streaming import StreamerConfig, Streamer
+            from pyrtmpstream import StreamerConfig, Streamer
         except ImportError:
-            logger.error("rtmp_streaming is not installed. Please install python_rtmpstream.")
+            logger.error("pyrtmpstream is not installed. Please install pyrtmpstream.")
             raise
 
         sc = StreamerConfig()
@@ -54,11 +56,11 @@ class RTMPOutput(BaseOutput):
         sc.stream_bitrate = self.bitrate
         sc.stream_profile = 'main'
         sc.audio_channel = 1
-        
+
         sc.sample_rate = getattr(self.opt, 'sample_rate', 16000)
         if self.parent:
             sc.sample_rate = self.parent.sample_rate
-            
+
         sc.stream_server = self.push_url
 
         self._streamer = Streamer()
@@ -70,19 +72,31 @@ class RTMPOutput(BaseOutput):
 
     def push_video_frame(self, frame) -> None:
         if isinstance(frame, np.ndarray):
+            if self._failed:
+                # 初始化已经失败，会话正在关闭，后续帧直接丢弃
+                return
             if self._streamer is None:
                 self.height, self.width = frame.shape[:2]
-                self._init_streamer(self.height, self.width)
-                
+                try:
+                    self._init_streamer(self.height, self.width)
+                except Exception as e:
+                    # pyrtmpstream 缺失 / 推流地址不可用等：结束会话，避免
+                    # process_frames 线程异常退出后留下一个空跑的会话。
+                    self._failed = True
+                    logger.error(f"RTMP output init failed: {e}")
+                    if self.parent is not None:
+                        self.parent.stop()
+                    return
+
                 # Consume any buffered audio that arrived before the first video frame
                 while not self._audio_queue.empty():
                     buffered_audio = self._audio_queue.get()
                     self._streamer.stream_frame_audio(buffered_audio)
-                    
-            import cv2
+
+            #import cv2
             # Convert BGR (OpenCV) to RGB since Streamer expects RGB memory layout
-            rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            self._streamer.stream_frame(rgb_frame)
+            #rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            self._streamer.stream_frame(frame)
 
             delay = self._starttime+self._totalframe*0.04-time.perf_counter() #40ms
             if delay > 0:
@@ -103,7 +117,7 @@ class RTMPOutput(BaseOutput):
             # The python_rtmpstream bindings expect np.float32 for AV_SAMPLE_FMT_FLTP.
             if frame.dtype == np.int16:
                 frame = frame.astype(np.float32) / 32767.0
-            
+
             if self._streamer:
                 self._streamer.stream_frame_audio(frame)
                 self.parent.notify(eventpoint)
@@ -112,5 +126,14 @@ class RTMPOutput(BaseOutput):
 
     def stop(self) -> None:
         self._quit_event = True
+        streamer = self._streamer
         self._streamer = None
+        if streamer is not None:
+            # close() 会 flush 编码器并写 trailer，反复启停会话时不能省
+            close = getattr(streamer, 'close', None)
+            if callable(close):
+                try:
+                    close()
+                except Exception as e:      # noqa: BLE001 - 关闭失败不影响收尾
+                    logger.warning(f"RTMP streamer close failed: {e}")
         logger.info("RTMP output stopped")

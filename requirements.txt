@@ -46,7 +46,7 @@ openai
 #websocket-client
 websockets==12.0
 dashscope
-#gradio_client
+pyrtmpstream
 #azure-cognitiveservices-speech
 
 #typeguard==2.13.3
@@ -56,3 +56,5 @@ dashscope
 # Optional: remove these lines if you don't need local ASR
 #funasr
 #modelscope
+
+#livekit-agents

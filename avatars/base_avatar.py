@@ -79,6 +79,11 @@ class BaseAvatar:
         self.custom_audio_index = {}
         self.custom_index = {}
         self.msgqueues = []
+        # render 线程由输出端启动（WebRTC/RTCPush 由 HumanPlayer 首次 recv() 拉起，
+        # rtmp / virtualcam / livekit 由 API 层调用 start_render()）；
+        # quit_event 在 render 开头赋值，此前为 None 表示“render 还没起来”。
+        self.quit_event = None
+        self._stop_requested = False
         # self.custom_opt = {}
         self.__loadcustom()
 
@@ -110,7 +115,8 @@ class BaseAvatar:
             'webrtc': 'streamout.webrtc',
             'rtcpush': 'streamout.webrtc',
             'rtmp': 'streamout.rtmp',
-            'virtualcam': 'streamout.virtualcam'
+            'virtualcam': 'streamout.virtualcam',
+            'livekit': 'streamout.livekit'
         }
 
         # 初始化 Output 模块
@@ -131,6 +137,36 @@ class BaseAvatar:
     def put_audio_frame(self, audio_chunk:NDArray[np.float32], datainfo:dict={}): # 16khz 20ms pcm
         if hasattr(self, 'asr'):
             self.asr.put_audio_frame(audio_chunk, datainfo)
+
+    def put_audio_stream(self, audiobyte, is_pcm, samplerate, last_stream, datainfo:dict={}):
+        """把一段音频流（PCM s16le 或容器字节）切片入队；返回未凑满一个 chunk 的尾部。
+
+        livekit 输出把房间下行的 PCM 帧交给这里（见 ``BaseAvatarVideoGenerator.push_audio``）。
+        """
+        if is_pcm:
+            stream = np.frombuffer(audiobyte, dtype=np.int16).astype(np.float32) / 32767
+            if samplerate != self.sample_rate:
+                stream = resampy.resample(x=stream, sr_orig=samplerate, sr_new=self.sample_rate)
+        else:
+            input_stream = BytesIO(audiobyte)
+            stream = self.__create_bytes_stream(input_stream)
+        stream = np.concatenate((last_stream, stream))
+        streamlen = stream.shape[0]
+        idx = 0
+        first = True
+        while streamlen >= self.chunk:
+            eventpoint = {}
+            if first:
+                eventpoint = {'status': 'start'}
+                first = False
+            if streamlen - self.chunk < self.chunk:
+                eventpoint = {'status': 'end'}
+            eventpoint.update(**datainfo)
+            self.put_audio_frame(stream[idx:idx+self.chunk], eventpoint)
+            streamlen -= self.chunk
+            idx += self.chunk
+        left_stream = stream[idx:]
+        return left_stream
 
     def put_audio_file(self, filebyte, datainfo:dict={}): 
         input_stream = BytesIO(filebyte)
@@ -466,9 +502,45 @@ class BaseAvatar:
         self.output.stop()
         logger.info('baseavatar process_frames thread stop') 
 
+    def start_render(self):
+        """启动 render 线程（供 rtmp / virtualcam / livekit 这类没有信令层的输出使用）。
+
+        WebRTC / RTCPush 的 render 由 ``HumanPlayer`` 在远端首次 ``recv()`` 时拉起；
+        这几个输出是 API 请求直接启动的会话，需要在这里主动起线程。对同一会话
+        重复调用是安全的。
+
+        注意：**不要**对 rtcpush 会话调用本方法，否则会和 ``HumanPlayer._start``
+        再起一个 render 线程。
+        """
+        existing = getattr(self, '_render_thread', None)
+        if existing is not None and existing.is_alive():
+            return
+        quit_event = Event()
+        self._render_thread = Thread(
+            target=self.render,
+            args=(quit_event,),
+            name=f"render-{self.sessionid}",
+        )
+        self._render_thread.start()
+
+    def stop(self):
+        """请求当前会话退出。
+
+        render 已在跑时置它的退出事件；render 还没起来（quit_event 仍为 None）时只记下
+        停用请求，``render`` 开头会看到它并立即收尾 —— 否则看门狗/强关打在启动竞态窗口里
+        会漏掉，会话就永远退不出来。
+        """
+        self._stop_requested = True
+        ev = self.quit_event
+        if ev is not None:
+            ev.set()
+
     def render(self,quit_event):
         self.quit_event = quit_event
-        
+        if self._stop_requested:
+            # 停止请求早于本次启动：立刻收尾，别进循环
+            quit_event.set()
+
         self.init_customindex()
         self.tts.render(quit_event)
 

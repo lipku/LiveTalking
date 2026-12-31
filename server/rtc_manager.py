@@ -27,7 +27,7 @@ from server.session_manager import MaxSessionError
 class RTCManager:
     """
     WebRTC 连接管理器。
-    
+
     管理 PeerConnection 生命周期、音视频轨道收发、DataChannel。
     """
 
@@ -37,7 +37,37 @@ class RTCManager:
             opt: 全局配置
         """
         self.opt = opt
-        self.pcs: set = set()
+        self.pcs: Dict[str, RTCPeerConnection] = {}
+        # 每个会话的播放器（它持有 render 线程和退出事件）。关连接时**必须**显式停它，
+        # 否则 pc.close() 之后 render 线程不会退出（见 HumanPlayer.stop 的说明）。
+        self.players: Dict[str, object] = {}
+
+    async def _close_session(self, sessionid: str, reason: str = ''):
+        """统一关闭路径：停 render 线程 -> 关 PeerConnection -> 移出会话表。
+
+        顺序很重要：``HumanPlayer.stop()`` 置退出事件后，render 线程会自己退出；
+        所以先停它再清会话。整个流程对重复调用是幂等的（dict.pop 拿不到就跳过）。
+        """
+        if reason:
+            logger.info("Closing session %s (%s)", sessionid, reason)
+        player = self.players.pop(sessionid, None)
+        if player is not None:
+            # 本分支的 HumanPlayer 没有对外的 stop()，会话收尾靠下面 remove_session →
+            # BaseAvatar.stop() 置 render 的退出事件（render 退出时自己 join 子线程）。
+            # 若播放器将来提供 stop()（或复用 HumanPlayer.stop），这里会自动用上。
+            stop = getattr(player, 'stop', None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception:
+                    logger.exception("player.stop failed for session %s", sessionid)
+        pc = self.pcs.pop(sessionid, None)
+        if pc is not None:
+            try:
+                await pc.close()
+            except Exception:
+                logger.exception("pc.close failed for session %s", sessionid)
+        session_manager.remove_session(sessionid)
 
     async def _create_pc_and_answer(self, avatar_session, sessionid, offer):
         """创建 PeerConnection、添加轨道、SDP 交换，返回已完成 answer 的 pc"""
@@ -46,19 +76,18 @@ class RTCManager:
         pc = RTCPeerConnection(
             configuration=RTCConfiguration(iceServers=ice_servers)
         )
-        self.pcs.add(pc)
+        self.pcs[sessionid] = pc
 
         @pc.on("connectionstatechange")
         async def on_connectionstatechange():
             logger.info("Connection state is %s", pc.connectionState)
             if pc.connectionState in ("failed", "closed"):
-                await pc.close()
-                self.pcs.discard(pc)
-                session_manager.remove_session(sessionid)
+                await self._close_session(sessionid, 'connection %s' % pc.connectionState)
 
         # 添加发送轨道
         from server.webrtc import HumanPlayer
         player = HumanPlayer(avatar_session)
+        self.players[sessionid] = player
         pc.addTrack(player.audio)
         pc.addTrack(player.video)
 
@@ -94,9 +123,16 @@ class RTCManager:
             )
         logger.info('offer sessionid=%s', sessionid)
 
-        pc = await self._create_pc_and_answer(
-            session_manager.get_session(sessionid), sessionid, offer
-        )
+        try:
+            pc = await self._create_pc_and_answer(
+                session_manager.get_session(sessionid), sessionid, offer
+            )
+        except Exception:
+            # 会话已经建好了（形象数据也加载了），这里失败必须回收，否则它会一直挂在
+            # session_manager 里、render 线程也从没启动过
+            logger.exception('failed to set up webrtc for session %s', sessionid)
+            await self._close_session(sessionid, 'offer setup failed')
+            raise
 
         return web.Response(
             content_type="application/json",
@@ -167,9 +203,14 @@ class RTCManager:
             )
         logger.info("whep sessionid=%s", sessionid)
 
-        pc = await self._create_pc_and_answer(
-            session_manager.get_session(sessionid), sessionid, offer
-        )
+        try:
+            pc = await self._create_pc_and_answer(
+                session_manager.get_session(sessionid), sessionid, offer
+            )
+        except Exception:
+            logger.exception('failed to set up webrtc for session %s', sessionid)
+            await self._close_session(sessionid, 'whep setup failed')
+            raise
 
         return web.Response(
             status=201,
@@ -178,24 +219,95 @@ class RTCManager:
             headers={"X-Session-ID": sessionid},
         )
 
-    async def handle_rtcpush(self, push_url, sessionid: str):
-        """RTCPush 模式：主动推流"""
+    async def handle_rtcpush(self, request):
+        """处理 RTCPush 启动请求：创建会话并主动向 WHIP 地址推流。
+
+        body 中的 ``push_url`` 可选；缺省回退到启动参数 ``--push_url``。
+        """
+        params = await request.json()
+        params['output'] = 'rtcpush'
+
+        push_url = str(
+            params.get('push_url') or getattr(self.opt, 'push_url', '') or ''
+        ).strip()
+        if not push_url:
+            return web.Response(
+                content_type="application/json",
+                text=json.dumps({"code": -1, "msg": "push_url is required"}),
+            )
+        if not push_url.lower().startswith(('http://', 'https://')):
+            return web.Response(
+                content_type="application/json",
+                text=json.dumps({
+                    "code": -1,
+                    "msg": "push_url must be an http(s) WHIP URL",
+                }),
+            )
+
+        sessionid = None
+        try:
+            sessionid = await session_manager.create_session(params)
+        except MaxSessionError as e:
+            logger.warning("Rejecting rtcpush: %s", e)
+            return web.Response(
+                content_type="application/json",
+                text=json.dumps({"code": -1, "msg": str(e)}),
+            )
+
+        try:
+            await self._start_rtcpush(push_url, sessionid)
+        except Exception as e:
+            # 会话已经建好（形象数据也加载了），推流失败必须回收
+            logger.exception('failed to start rtcpush for session %s', sessionid)
+            await self._close_session(sessionid, 'rtcpush setup failed')
+            return web.Response(
+                content_type="application/json",
+                text=json.dumps({"code": -1, "msg": str(e)}),
+            )
+
+        return web.Response(
+            content_type="application/json",
+            text=json.dumps({
+                "code": 0,
+                "msg": "ok",
+                "data": {"sessionid": sessionid},
+            }),
+        )
+
+    async def _start_rtcpush(self, push_url: str, sessionid: str):
+        """为已创建的会话建立 PeerConnection，并通过 WHIP 与推流服务器交换 SDP。"""
         import aiohttp
-        await session_manager.create_session({}, sessionid)
+
         avatar_session = session_manager.get_session(sessionid)
+        if avatar_session is None:
+            raise RuntimeError("Failed to create session")
 
         pc = RTCPeerConnection()
-        self.pcs.add(pc)
+        self.pcs[sessionid] = pc
 
         @pc.on("connectionstatechange")
         async def on_connectionstatechange():
             logger.info("Connection state is %s", pc.connectionState)
-            if pc.connectionState == "failed":
-                await pc.close()
-                self.pcs.discard(pc)
+            if pc.connectionState in ("failed", "closed"):
+                await self._close_session(
+                    sessionid, 'rtcpush connection %s' % pc.connectionState
+                )
+
+        # 与 handle_offer 一致：WHIP 端接受 SDP 却从不建连时，避免会话永久占用。
+        async def connection_watchdog():
+            await asyncio.sleep(60)
+            if pc.connectionState not in ("connected", "closed", "failed"):
+                logger.warning(
+                    "RTCPush connection timeout for session %s, current state: %s. Force closing.",
+                    sessionid, pc.connectionState,
+                )
+                await self._close_session(sessionid, 'rtcpush watchdog timeout')
+
+        asyncio.create_task(connection_watchdog())
 
         from server.webrtc import HumanPlayer
         player = HumanPlayer(avatar_session)
+        self.players[sessionid] = player
         pc.addTrack(player.audio)
         pc.addTrack(player.video)
 
@@ -204,13 +316,26 @@ class RTCManager:
         async with aiohttp.ClientSession() as session:
             async with session.post(push_url, data=pc.localDescription.sdp) as response:
                 answer_sdp = await response.text()
+                if response.status >= 400:
+                    raise RuntimeError(
+                        f"rtcpush endpoint returned HTTP {response.status}: "
+                        f"{answer_sdp[:200]}"
+                    )
 
         await pc.setRemoteDescription(
             RTCSessionDescription(sdp=answer_sdp, type='answer')
         )
 
+    async def stop_pc(self, sessionid: str):
+        """强制关闭特定会话（PeerConnection + render 线程 + 会话表）"""
+        if sessionid in self.pcs or sessionid in self.players:
+            logger.info(f"Force closing PC for sessionid={sessionid}")
+        await self._close_session(sessionid, 'stop_pc')
+
     async def shutdown(self):
-        """关闭所有 PeerConnection"""
-        coros = [pc.close() for pc in self.pcs]
-        await asyncio.gather(*coros)
+        """关闭所有会话与 PeerConnection（含 render 线程）"""
+        sessionids = set(self.pcs) | set(self.players) | set(session_manager.sessions)
+        for sessionid in list(sessionids):
+            await self._close_session(sessionid, 'shutdown')
         self.pcs.clear()
+        self.players.clear()

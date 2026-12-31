@@ -11,6 +11,7 @@ from streamout.base_output import BaseOutput
 from registry import register
 from utils.logger import logger
 from typing import TYPE_CHECKING, Optional
+import cv2
 
 if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
@@ -119,7 +120,10 @@ class VirtualCamOutput(BaseOutput):
                     try:
                         self._init_cam(frame)
                     except Exception as e:
+                        # 设备被占用/后端未安装：结束整个会话，避免 render 空跑
                         logger.error(f"[VirtualCam] init failed: {e}")
+                        if self.parent is not None:
+                            self.parent.stop()
                         break
                 # pyvirtualcam 需要 RGB 格式，而 cv2 渲染的是 BGR 格式，需要转换
                 self._last_frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -138,6 +142,8 @@ class VirtualCamOutput(BaseOutput):
                 self._cam.send(self._last_frame_rgb)
             except Exception as e:
                 logger.error(f"[VirtualCam] send failed: {e}")
+                if self.parent is not None:
+                    self.parent.stop()
                 break
 
             # 重复帧也计入，反映虚拟摄像头实际出帧率
@@ -163,7 +169,11 @@ class VirtualCamOutput(BaseOutput):
             import pyvirtualcam
         except ImportError:
             logger.error("pyvirtualcam not installed. pip install pyvirtualcam")
-            raise
+            # start() 在 process_frames 线程里调用；直接抛异常会让该线程退出、
+            # render 却继续空跑，会话只能等 /stop_session。置停用请求让整个会话收尾。
+            if self.parent is not None:
+                self.parent.stop()
+            return
 
         self._quit_event = threading.Event()
         self._video_queue = queue.Queue(maxsize=self.MAX_VIDEO_QUEUE)

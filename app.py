@@ -26,7 +26,6 @@ import json
 import re
 import os
 import numpy as np
-from threading import Thread,Event
 #import multiprocessing
 import torch.multiprocessing as mp
 
@@ -96,6 +95,16 @@ def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
     if custom_config:
         opt_this.customopt = json.loads(custom_config)
 
+    # 输出端由请求决定（rtmp / rtcpush / virtualcam / livekit），并允许按请求覆盖
+    # 推流地址与虚拟摄像头的音频输出设备；在创建 Output 插件之前写入 opt_this。
+    output = params.get('output', '')
+    if output:
+        opt_this.transport = output
+    if params.get('push_url'):
+        opt_this.push_url = params['push_url']
+    if params.get('audio_output_device') is not None:
+        opt_this.audio_output_device = int(params['audio_output_device'])
+
     avatar_session = registry.create("avatar", opt.model, opt=opt_this, model=model, avatar=avatar_this)
     return avatar_session
 
@@ -163,16 +172,8 @@ def main():
     rtc_manager = RTCManager(opt)
     # share avatar_sessions (RTCManager handles it but routes.py expects it)
 
-    # 虚拟摄像头或 RTMP 模式：启动后台渲染线程
-    if opt.transport == 'virtualcam' or opt.transport == 'rtmp':
-        thread_quit = Event()
-        params = {}
-        # session 0 for virtualcam
-        session_manager.add_session('0', build_avatar_session('0', params))
-        rendthrd = Thread(target=session_manager.get_session('0').render, args=(thread_quit,))
-        rendthrd.start()
-        if opt.transport == 'virtualcam':
-            logger.info("[VirtualCam] Virtual camera output enabled - digital human will be rendered to virtual camera")
+    # rtmp / rtcpush / virtualcam 不再在启动时自动建会话：
+    # 由 POST /rtmp、POST /rtcpush、POST /virtualcam、POST /livekit 按请求触发。
 
     #############################################################################
     appasync = web.Application(client_max_size=1024**2*100)
@@ -212,13 +213,7 @@ def main():
         loop.run_until_complete(runner.setup())
         site = web.TCPSite(runner, '0.0.0.0', opt.listenport)
         loop.run_until_complete(site.start())
-        if opt.transport=='rtcpush':
-            for k in range(opt.max_session):
-                push_url = opt.push_url
-                if k!=0:
-                    push_url = opt.push_url+str(k)
-                loop.run_until_complete(rtc_manager.handle_rtcpush(push_url, str(k)))
-        loop.run_forever()    
+        loop.run_forever()
     #Thread(target=run_server, args=(web.AppRunner(appasync),)).start()
     run_server(web.AppRunner(appasync))
 

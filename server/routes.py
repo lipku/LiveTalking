@@ -32,7 +32,7 @@ def json_error(msg: str, code: int = -1):
     )
 
 
-from server.session_manager import session_manager
+from server.session_manager import session_manager, MaxSessionError
 from server.avatar_routes import setup_avatar_routes
 
 def get_session(request, sessionid: str):
@@ -229,6 +229,148 @@ async def sse_handler(request):
     return response
 
 
+async def _start_output_session(params: dict, output: str, starter=None):
+    """创建会话、启动 render 线程，可选再执行输出端自有的异步启动逻辑。
+
+    rtmp / virtualcam 没有额外步骤；livekit 需要 ``starter`` 去连房间并拉起
+    AvatarRunner。render 线程统一由 ``BaseAvatar.start_render()`` 启动，
+    不再由各输出自己起线程。
+    """
+    params = dict(params or {})
+    params['output'] = output            # build_avatar_session 据此选择输出插件
+    sessionid = None
+    try:
+        sessionid = await session_manager.create_session(params)
+        avatar_session = session_manager.get_session(sessionid)
+        if avatar_session is None:
+            raise RuntimeError("Failed to create session")
+        avatar_session.start_render()
+        if starter is not None:
+            await starter(avatar_session)
+        return json_ok({'sessionid': sessionid})
+    except MaxSessionError as e:
+        logger.warning("Rejecting %s: %s", output, e)
+        return json_error(str(e))
+    except Exception as e:
+        if sessionid is not None:
+            session_manager.remove_session(sessionid)
+        logger.exception('%s start exception:', output)
+        return json_error(str(e))
+
+
+async def livekit(request):
+    """LiveKit 连接请求。
+
+    与 /rtmp、/virtualcam 走同一条流程：创建会话 -> 启动 render 线程 ->
+    输出端建连（LiveKit 是连房间 + 起 AvatarRunner）。
+    """
+    try:
+        params: dict = await request.json()
+    except Exception:
+        return json_error("invalid json body")
+
+    api_url = params.get('livekit_ws_url')
+    api_token = params.get('livekit_room_token')
+    if not api_url or not api_token:
+        return json_error("livekit_ws_url and livekit_room_token are required")
+    logger.info(f"livekit params: {params}")
+
+    async def starter(avatar_session):
+        output = getattr(avatar_session, 'output', None)
+        if output is None or not hasattr(output, 'astart'):
+            raise RuntimeError("avatar_session output is not livekit")
+        await output.astart(api_url, api_token)
+
+    return await _start_output_session(params, 'livekit', starter=starter)
+
+
+async def rtmp(request):
+    """按请求启动 RTMP 推流会话。
+
+    body 中的 ``push_url`` 可选；缺省回退到启动参数 ``--push_url``。
+    """
+    try:
+        params: dict = await request.json()
+    except Exception:
+        return json_error("invalid json body")
+
+    push_url = str(
+        params.get('push_url') or getattr(request.app['opt'], 'push_url', '') or ''
+    ).strip()
+    if not push_url:
+        return json_error("push_url is required")
+    if not push_url.lower().startswith(('rtmp://', 'rtmps://')):
+        # 启动参数 --push_url 的默认值是 WHIP 地址，直接拿来推 RTMP 只会让
+        # 推流器初始化失败，这里提前报错更直观。
+        return json_error("push_url must be an rtmp:// or rtmps:// URL")
+    params['push_url'] = push_url
+
+    return await _start_output_session(params, 'rtmp')
+
+
+async def rtcpush(request):
+    """按请求启动 RTCPush（WHIP）推流会话。"""
+    rtc_manager = request.app.get("rtc_manager")
+    if rtc_manager is None:
+        return json_error("rtc_manager not initialized")
+    try:
+        return await rtc_manager.handle_rtcpush(request)
+    except Exception as e:
+        logger.exception('rtcpush exception:')
+        return json_error(str(e))
+
+
+# 虚拟摄像头只允许一个会话；用锁避免并发请求同时通过"已存在"检查。
+_virtualcam_start_lock = asyncio.Lock()
+
+
+async def virtualcam(request):
+    """按请求启动虚拟摄像头会话（同一时间只允许一个）。"""
+    try:
+        params: dict = await request.json()
+    except Exception:
+        return json_error("invalid json body")
+
+    async with _virtualcam_start_lock:
+        # pyvirtualcam 只能占用一个设备；已有 virtualcam 会话时直接拒绝，
+        # 避免第二个会话在后台反复初始化失败却一直挂着。
+        for avatar_session in session_manager.sessions.values():
+            if avatar_session is None:
+                continue
+            s_opt = getattr(avatar_session, 'opt', None)
+            if getattr(s_opt, 'transport', '') == 'virtualcam':
+                return json_error("virtualcam session already running")
+
+        return await _start_output_session(params, 'virtualcam')
+
+
+async def stop_session(request):
+    """停止并移除当前会话（附带关闭网络传输 / LiveKit 房间）"""
+    try:
+        params = await request.json()
+        sessionid = params.get('sessionid', '')
+        avatar_session = get_session(request, sessionid)
+
+        if avatar_session is not None:
+            transport = getattr(avatar_session.opt, 'transport', 'webrtc')
+            if transport == 'livekit':
+                output = getattr(avatar_session, 'output', None)
+                if output is not None and hasattr(output, '_async_stop'):
+                    await output._async_stop()
+            elif transport in ('webrtc', 'rtcpush'):
+                rtc_manager = request.app.get("rtc_manager")
+                if rtc_manager is not None:
+                    logger.info(f"Stop WebRTC session {sessionid}")
+                    await rtc_manager.stop_pc(sessionid)
+
+        # 兜底清理（rtmp / virtualcam 也走这里；重复调用是幂等的）
+        session_manager.remove_session(sessionid)
+        return json_ok()
+    except Exception as e:
+        logger.exception('stop_session exception:')
+        return json_error(str(e))
+
+
 async def admin_config(request):
     """Admin: 获取全局配置参数"""
     try:
@@ -279,6 +421,8 @@ async def index(request):
         pagename = 'rtmpapi.html'
     elif opt and opt.transport == 'rtcpush':
         pagename = 'rtcpushapi.html'
+    elif opt and opt.transport == 'virtualcam':
+        pagename = 'virtualcam.html'
     raise web.HTTPFound(f'/{pagename}')
 
 
@@ -291,6 +435,11 @@ def setup_routes(app):
     app.router.add_post("/record", record)
     app.router.add_post("/interrupt_talk", interrupt_talk)
     app.router.add_post("/is_speaking", is_speaking)
+    app.router.add_post("/livekit", livekit)
+    app.router.add_post("/rtmp", rtmp)
+    app.router.add_post("/rtcpush", rtcpush)
+    app.router.add_post("/virtualcam", virtualcam)
+    app.router.add_post("/stop_session", stop_session)
     app.router.add_get("/api/admin/config", admin_config)
     app.router.add_get("/api/admin/sessions", admin_sessions)
     app.router.add_get('/sse', sse_handler)

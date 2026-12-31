@@ -8,6 +8,10 @@
 python app.py --transport virtualcam --model wav2lip --avatar_id wav2lip256_avatar1
 ```
 
+> 服务启动时**不会**自动创建会话：`--transport virtualcam` 只决定首页跳转到
+> `/virtualcam.html`。在页面点击“启动虚拟摄像头”，或调用 `POST /virtualcam`，
+> 才会创建会话并开始输出。
+
 **OBS Studio**: 添加视频捕获设备 → OBS Virtual Camera
 
 需要下载并启动OBS Studio
@@ -18,6 +22,8 @@ python app.py --transport virtualcam --model wav2lip --avatar_id wav2lip256_avat
 
 ### 3. 控制数字人
 
+- 进入页面后，先点击 **“启动虚拟摄像头”**（等价于调用 `POST /virtualcam`）创建会话，
+  页面会显示返回的 sessionid；也可用页面上的“停止”按钮结束会话
 - 输入文本，点击"发送文本"让数字人说话
 - 点击"打断播放"停止当前说话
 - 或使用快捷键：`Ctrl+Enter` 发送，`Escape` 打断
@@ -45,7 +51,7 @@ python app.py --transport virtualcam --model wav2lip --avatar_id wav2lip256_avat
 
 | 模式       | 命令                       | 说明                                |
 | ---------- | -------------------------- | ----------------------------------- |
-| 虚拟摄像头 | `--transport virtualcam` | 后台运行，推流到 OBS Virtual Camera |
+| 虚拟摄像头 | `--transport virtualcam` | `--transport` 只决定首页跳转；会话由 `POST /virtualcam` 按需创建并推流到 OBS Virtual Camera |
 | WebRTC     | `--transport webrtc`     | 传统模式，浏览器访问                |
 
 ---
@@ -156,20 +162,31 @@ python app.py  # 自动加载 config.yaml
 ### HTTP API
 
 ```bash
-# 发送文本
+# 启动虚拟摄像头会话（返回 data.sessionid；同一时间只允许一个会话）
+curl -X POST http://localhost:8010/virtualcam \
+  -H "Content-Type: application/json" \
+  -d '{}'
+# 需要指定音频输出设备时：-d '{"audio_output_device":25}'
+
+# 发送文本（sessionid 用上一步返回的值）
 curl -X POST http://localhost:8010/human \
   -H "Content-Type: application/json" \
-  -d '{"sessionid":"0","type":"echo","text":"你好"}'
+  -d '{"sessionid":"<sessionid>","type":"echo","text":"你好"}'
 
 # 打断说话
 curl -X POST http://localhost:8010/interrupt_talk \
   -H "Content-Type: application/json" \
-  -d '{"sessionid":"0"}'
+  -d '{"sessionid":"<sessionid>"}'
 
 # 查询状态
 curl -X POST http://localhost:8010/is_speaking \
   -H "Content-Type: application/json" \
-  -d '{"sessionid":"0"}'
+  -d '{"sessionid":"<sessionid>"}'
+
+# 停止会话（释放虚拟摄像头与音频设备）
+curl -X POST http://localhost:8010/stop_session \
+  -H "Content-Type: application/json" \
+  -d '{"sessionid":"<sessionid>"}'
 
 # 获取完整配置
 curl http://localhost:8010/api/virtualcam/status
@@ -278,10 +295,11 @@ pip install pyvirtualcam
    - 添加"视频捕获设备"
    - 选择"OBS Virtual Camera"
    - 应该能看到数字人画面
-3. 发送测试：
+3. 发送测试（sessionid 用 `POST /virtualcam` 返回的值）：
 
    ```bash
-   curl -X POST http://localhost:8010/human -H "Content-Type: application/json" -d '{"sessionid":"0","type":"echo","text":"测试"}'
+   curl -X POST http://localhost:8010/virtualcam -H "Content-Type: application/json" -d '{}'
+   curl -X POST http://localhost:8010/human -H "Content-Type: application/json" -d '{"sessionid":"<sessionid>","type":"echo","text":"测试"}'
    ```
 
 ### Q7: 音频延迟严重
@@ -299,9 +317,9 @@ pip install pyvirtualcam
 ### 渲染流程
 
 ```
-app.py
-  └─> 创建 Session 0
-      └─> render() 线程
+POST /virtualcam
+  └─> 创建会话（build_avatar_session，输出插件 = virtualcam）
+      └─> BaseAvatar.start_render() 启动 render 线程
           └─> inference() 生成帧
               └─> process_frames() 推送帧
                   └─> virtualcam.py
@@ -313,6 +331,8 @@ app.py
 
 | 接口                       | 方法 | 功能         |
 | -------------------------- | ---- | ------------ |
+| `/virtualcam`            | POST | 启动虚拟摄像头会话（返回 sessionid） |
+| `/stop_session`          | POST | 停止会话     |
 | `/human`                 | POST | 发送文本     |
 | `/interrupt_talk`        | POST | 打断说话     |
 | `/is_speaking`           | POST | 查询说话状态 |

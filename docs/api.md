@@ -340,3 +340,148 @@ negotiate();   // 之后照常 POST /offer
 **生命周期**: data channel 关闭时，服务端会取消推送协程并从消息队列列表中移除，不会泄漏。多个通道互不影响。
 
 `web/index.html` 与 `web/index-en.html` 已内置该逻辑，连接成功后即可在页面「字幕 (DataChannel)」区域滚动显示字幕。
+
+---
+
+## 12. LiveKit 会话
+
+创建并启动一个 LiveKit 渲染会话（连接房间并启动 AvatarRunner）。
+
+```
+POST /livekit
+```
+
+**Content-Type**: `application/json`
+
+| 参数 | 必填 | 类型 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| `livekit_ws_url` | 是 | string | — | LiveKit 服务器 WebSocket 地址 |
+| `livekit_room_token` | 是 | string | — | LiveKit 房间 Token |
+| `avatar` | 否 | string | 启动参数值 | 指定数字人 ID（`data/avatars` 下的目录名） |
+| `refaudio` | 否 | string | — | 参考音频 |
+| `reftext` | 否 | string | — | 参考文本 |
+| `custom_config` | 否 | string | — | 动作编排配置 JSON 字符串 |
+
+**依赖**: 需安装 `livekit-agents`（`requirements.txt` 里的 `#livekit-agents` 默认是注释，
+按需打开）；未安装时接口返回 `LiveKit SDK not found...`。
+
+**响应**:
+
+```json
+{ "code": 0, "msg": "ok", "data": { "sessionid": "session-uuid" } }
+```
+
+**说明**:
+
+- 与 `/rtmp`、`/virtualcam` 是同一条流程：创建会话 → 启动 render 线程 → 连房间 +
+  启动 AvatarRunner；任一阶段失败都会回收已创建的会话。
+- 停止：`POST /stop_session`；房间断线或 Agent 退出也会自动结束会话。
+
+---
+
+## 13. RTMP 推流会话
+
+按请求创建会话并通过 RTMP 推流。服务启动时不再自动推流。
+
+```
+POST /rtmp
+```
+
+**Content-Type**: `application/json`
+
+| 参数 | 必填 | 类型 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| `push_url` | 否 | string | 启动参数 `--push_url` | RTMP 推流地址，必须是 `rtmp://` / `rtmps://`；请求体与启动参数都为空时返回错误 |
+| `avatar` / `refaudio` / `reftext` / `custom_config` | 否 | — | 同 `/offer` | 含义同 `/offer` |
+
+**响应**:
+
+```json
+{ "code": 0, "msg": "ok", "data": { "sessionid": "session-uuid" } }
+```
+
+**说明**:
+
+- 创建成功后立即开始渲染并推流；后续 `/human`、`/humanaudio` 等接口使用返回的 `sessionid`。
+- 推流器（pyrtmpstream）缺失或推流地址不可用时，会结束该会话并从会话表移除。
+- 停止：`POST /stop_session`。
+- 页面：`web/rtmpapi.html`（`--transport rtmp` 时是首页）。
+
+---
+
+## 14. RTCPush (WHIP) 推流会话
+
+按请求创建会话并主动向 WHIP 地址推流。
+
+```
+POST /rtcpush
+```
+
+**Content-Type**: `application/json`
+
+| 参数 | 必填 | 类型 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| `push_url` | 否 | string | 启动参数 `--push_url` | WHIP 推流地址（如 `http://host:1985/rtc/v1/whip/?app=live&stream=livestream`），必须是 `http(s)://` |
+
+其余参数与 `/rtmp` 相同。
+
+**响应**: 同上，返回 `data.sessionid`。
+
+**说明**:
+
+- 服务端会校验 WHIP 端的 HTTP 状态码；握手失败会回收已创建的会话并返回错误。
+- 推流连接 60 秒内未建立（`connected`）会自动关闭会话，避免占用 `max_session`。
+- 停止：`POST /stop_session`。
+- 页面：`web/rtcpushapi.html`（`--transport rtcpush` 时是首页）。
+
+---
+
+## 15. 虚拟摄像头会话
+
+按请求启动虚拟摄像头输出（pyvirtualcam）。
+
+```
+POST /virtualcam
+```
+
+**Content-Type**: `application/json`
+
+| 参数 | 必填 | 类型 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| `audio_output_device` | 否 | int | 启动参数 `--audio_output_device` | PyAudio 音频输出设备索引 |
+| `avatar` / `refaudio` / `reftext` / `custom_config` | 否 | — | 同 `/offer` | 含义同 `/offer` |
+
+**响应**: 同上，返回 `data.sessionid`。
+
+**说明**:
+
+- 同一时间只允许一个虚拟摄像头会话；已有会话时再次调用返回
+  `{"code":-1,"msg":"virtualcam session already running"}`。
+- 设备初始化失败会结束该会话并从会话表移除，不会留下空跑的会话。
+- 停止：`POST /stop_session`（释放虚拟摄像头与音频设备）。
+- 页面：`web/virtualcam.html`，详见 [虚拟摄像头功能完整指南](virtualcam_guide.md)。
+
+---
+
+## 16. 停止会话
+
+停止并移除会话（关闭网络传输 / LiveKit 房间 / 虚拟摄像头等资源）。
+
+```
+POST /stop_session
+```
+
+**Content-Type**: `application/json`
+
+| 参数 | 必填 | 类型 | 说明 |
+|------|------|------|------|
+| `sessionid` | 是 | string | 会话 ID |
+
+**响应**:
+
+```json
+{ "code": 0, "msg": "ok" }
+```
+
+**说明**: 对 WebRTC / RTCPush 会话会关闭 PeerConnection 并停掉渲染线程；对 LiveKit
+会断开房间；rtmp / virtualcam 会释放推流器或虚拟摄像头。重复调用是安全的。

@@ -1,78 +1,117 @@
-<!-- index.html -->
+<!-- rtmpapi.html -->
 <html>
-
 <head>
-	<script type="text/javascript" src="mpegts-1.7.3.min.js"></script>
-	<!-- <script type="text/javascript" src="http://cdn.sockjs.org/sockjs-0.3.4.js"></script> -->
-	<script type="text/javascript" src="https://code.jquery.com/jquery-2.1.1.min.js"></script>
-
-
-
+  <meta charset="utf-8">
+  <script type="text/javascript" src="mpegts-1.7.3.min.js"></script>
+  <script type="text/javascript" src="https://code.jquery.com/jquery-2.1.1.min.js"></script>
+  <style>
+    .option { margin-bottom: 8px; }
+    .option input[type=text] { width: 600px; max-width: 100%; }
+  </style>
 </head>
-
 <body>
-	<div class="container">
-		<h1>LiveTalking</h1>
-		<form class="form-inline" id="echo-form">
-			<div class="form-group">
-				<p>input text</p>
+  <div class="container">
+    <h1>RTMP Push Test</h1>
 
-				<textarea cols="2" rows="3" style="width:600px;height:50px;" class="form-control"
-					id="message">test</textarea>
-			</div>
-			<button type="submit" class="btn btn-default">Send</button>
-		</form>
-		<div id="log">
+    <div class="option">
+      <label for="push_url">推流地址：</label>
+      <input type="text" id="push_url" value="rtmp://localhost/live/livestream">
+    </div>
+    <div class="option">
+      <button id="btn_start" class="btn btn-primary">开始推流</button>
+      <button id="btn_stop" class="btn btn-default">停止推流</button>
+      <span>Session ID: <span id="sessionid">-</span></span>
+    </div>
 
-		</div>
-		<video id="video_player" width="40%" controls autoplay muted></video>
-	</div>
+    <form class="form-inline" id="echo-form">
+      <div class="form-group">
+        <p>input text</p>
+        <textarea cols="2" rows="3" style="width:600px;height:50px;" class="form-control" id="message">test</textarea>
+      </div>
+      <button type="submit" class="btn btn-default">Send</button>
+    </form>
+    <div id="log">
+    </div>
+    <video id="video_player" width="40%" controls autoplay muted></video>
+  </div>
 </body>
 <script type="text/javascript" charset="utf-8">
 
-	$(document).ready(function () {
-		var host = window.location.hostname
-		//   var ws = new WebSocket("ws://"+host+":8000/humanecho");
-		//   //document.getElementsByTagName("video")[0].setAttribute("src", aa["video"]);
-		//   ws.onopen = function() {
-		// 	console.log('Connected');
-		//   };
-		//   ws.onmessage = function(e) {
-		// 	console.log('Received: ' + e.data);
-		// 	data = e
-		// 	var vid = JSON.parse(data.data); 
-		// 	console.log(typeof(vid),vid)
-		// 	//document.getElementsByTagName("video")[0].setAttribute("src", vid["video"]);
+	$(document).ready(function() {
+	  var host = window.location.hostname
+	  var sessionid = null;
 
-		//   };
-		//   ws.onclose = function(e) {
-		// 	console.log('Closed');
-		//   };
+	  // 用启动参数里的 push_url 预填，留空则由服务端回退到 --push_url
+	  fetch('/api/admin/config').then(function(r) { return r.json(); }).then(function(d) {
+	    var url = d && d.data && d.data.config && d.data.config.push_url;
+	    if (url) $('#push_url').val(url);
+	  }).catch(function() {});
 
-		flvPlayer = mpegts.createPlayer({ type: 'flv', url: "http://" + host + ":8080/live/livestream.flv", isLive: true, enableStashBuffer: false });
-		flvPlayer.attachMediaElement(document.getElementById('video_player'));
-		flvPlayer.load();
-		flvPlayer.play();
+	  // 播放 SRS 等流媒体服务器转出的 FLV（与推流地址对应）
+	  flvPlayer = mpegts.createPlayer({type: 'flv', url: "http://"+host+":8080/live/livestream.flv", isLive: true, enableStashBuffer: false});
+	  flvPlayer.attachMediaElement(document.getElementById('video_player'));
+	  flvPlayer.load();
+	  flvPlayer.play();
 
-		$('#echo-form').on('submit', function (e) {
-			e.preventDefault();
-			var message = $('#message').val();
-			console.log('Sending: ' + message);
-			fetch('/human', {
+	  $('#btn_start').on('click', async function() {
+	    var pushUrl = $('#push_url').val().trim();
+	    var body = {};
+	    if (pushUrl) body.push_url = pushUrl;
+	    try {
+	      var resp = await fetch('/rtmp', {
+	        method: 'POST',
+	        headers: {'Content-Type': 'application/json'},
+	        body: JSON.stringify(body)
+	      });
+	      var data = await resp.json();
+	      if (data.code === 0) {
+	        sessionid = data.data.sessionid;
+	        $('#sessionid').text(sessionid);
+	      } else {
+	        alert('开始推流失败: ' + data.msg);
+	      }
+	    } catch (e) {
+	      console.error(e);
+	      alert('开始推流失败，请检查服务是否运行！');
+	    }
+	  });
+
+	  $('#btn_stop').on('click', async function() {
+	    if (!sessionid) return;
+	    try {
+	      await fetch('/stop_session', {
+	        method: 'POST',
+	        headers: {'Content-Type': 'application/json'},
+	        body: JSON.stringify({sessionid: sessionid})
+	      });
+	    } catch (e) {
+	      console.error(e);
+	    }
+	    sessionid = null;
+	    $('#sessionid').text('-');
+	  });
+
+	  $('#echo-form').on('submit', function(e) {
+		e.preventDefault();
+		if (!sessionid) {
+		  alert('请先点击“开始推流”创建会话');
+		  return;
+		}
+		var message = $('#message').val();
+		console.log('Sending: ' + message);
+		fetch('/human', {
 				body: JSON.stringify({
+					sessionid: sessionid,
 					text: message,
 					type: 'echo',
-					sessionid: '0',
 				}),
 				headers: {
 					'Content-Type': 'application/json'
 				},
 				method: 'POST'
-			});
-			//ws.send(message);
-			$('#message').val('');
+		});
+		$('#message').val('');
 		});
 	});
 </script>
-
 </html>

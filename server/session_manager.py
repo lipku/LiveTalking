@@ -76,9 +76,15 @@ class SessionManager:
         self.sessions[sessionid] = None
 
         # 在线程池中构建 session（加载模型非常耗时）
-        avatar_session = await asyncio.get_event_loop().run_in_executor(
-            None, self.build_session_fn, sessionid, params
-        )
+        try:
+            avatar_session = await asyncio.get_event_loop().run_in_executor(
+                None, self.build_session_fn, sessionid, params
+            )
+        except Exception:
+            # 构建失败（形象不存在、输出插件初始化失败等）必须收回占位，
+            # 否则 sessions 里会永久留一个 None，且同样的 sessionid 无法再创建。
+            self.sessions.pop(sessionid, None)
+            raise
         self.sessions[sessionid] = avatar_session
         return sessionid
         
@@ -87,14 +93,19 @@ class SessionManager:
         self.sessions[sessionid] = avatar_session
         
     def remove_session(self, sessionid: str):
-        """销毁会话资源：置位 quit_event，级联停掉 render/推理/合帧/TTS 线程"""
+        """销毁会话资源：请求 render 退出，级联停掉推理/合帧/TTS 线程"""
         if sessionid in self.sessions:
             logger.info(f"Removing session {sessionid}")
             avatar_session = self.sessions.pop(sessionid, None)
             try:
-                if avatar_session is not None and getattr(avatar_session, 'quit_event', None) is not None:
+                if avatar_session is not None:
                     avatar_session.flush_talk()
-                    avatar_session.quit_event.set()
+                    stop = getattr(avatar_session, 'stop', None)
+                    if callable(stop):
+                        # BaseAvatar.stop() 覆盖“render 已起/未起”两种情形
+                        stop()
+                    elif getattr(avatar_session, 'quit_event', None) is not None:
+                        avatar_session.quit_event.set()
             except Exception:
                 logger.exception(f"session {sessionid} cleanup error")
 

@@ -53,6 +53,35 @@
 <script type="text/javascript" charset="utf-8">
 
   $(document).ready(function () {
+    var sessionid = null;
+
+    // 会话不再在服务启动时自动创建：先接管已有的 rtcpush 会话，
+    // 没有则按服务端 --push_url（WHIP 地址）启动一个。
+    (async function initSession() {
+      try {
+        const resp = await fetch('/api/admin/sessions');
+        const data = await resp.json();
+        const sessions = (data && data.data && data.data.sessions) || [];
+        const existing = sessions.find(s => s.transport === 'rtcpush');
+        if (existing) {
+          sessionid = existing.sessionid;
+          return;
+        }
+        const startResp = await fetch('/rtcpush', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const startData = await startResp.json();
+        if (startData.code === 0) {
+          sessionid = startData.data.sessionid;
+        } else {
+          console.error('start rtcpush failed:', startData.msg);
+        }
+      } catch (e) {
+        console.error('init session failed:', e);
+      }
+    })();
     // var host = window.location.hostname
     // var ws = new WebSocket("ws://"+host+":8000/humanecho");
     // //document.getElementsByTagName("video")[0].setAttribute("src", aa["video"]);
@@ -79,7 +108,7 @@
         body: JSON.stringify({
           text: message,
           type: 'chat',
-          sessionid: '0',
+          sessionid: sessionid,
         }),
         headers: {
           'Content-Type': 'application/json'
